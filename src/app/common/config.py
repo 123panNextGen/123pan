@@ -71,6 +71,8 @@ def _get_default_settings():
         # 系统托盘
         "closeToTray": False,      # 关闭窗口时最小化到系统托盘
         "startMinimized": False,   # 启动登录后最小化到托盘（后台同步）
+        # 用户协议：已同意时的协议版本号（0=从未同意）
+        "agreementVersion": 0,
     }
 
 

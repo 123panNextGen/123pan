@@ -58,6 +58,34 @@ def _silence_wayland_opacity_warning():
     logger.debug("Wayland 平台已过滤窗口透明度警告")
 
 
+def check_and_show_agreement(lang_code="zh_CN"):
+    """检查并展示用户协议对话框。
+
+    已同意当前协议版本时直接返回 True（不展示对话框）；
+    否则弹出对话框，用户勾选同意后记录协议版本并返回 True，
+    用户拒绝则返回 False（调用方应退出程序）。
+    """
+    from PySide6.QtWidgets import QDialog
+
+    from app.view.agreement_dialog import AGREEMENT_VERSION, AgreementDialog
+
+    agreed_version = ConfigManager.get_setting("agreementVersion", 0)
+    if isinstance(agreed_version, int) and agreed_version >= AGREEMENT_VERSION:
+        logger.debug("用户协议已同意（版本 %s）", agreed_version)
+        return True
+
+    logger.info(
+        "展示用户协议: 当前版本 %s, 已同意版本 %s", AGREEMENT_VERSION, agreed_version
+    )
+    dialog = AgreementDialog(lang_code)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return False
+
+    ConfigManager.set_setting("agreementVersion", AGREEMENT_VERSION)
+    logger.info("用户已同意用户协议（版本 %s）", AGREEMENT_VERSION)
+    return True
+
+
 def main():
     # 从配置加载日志等级
     _level = ConfigManager.get_setting("logLevel", "DEBUG")
@@ -109,6 +137,13 @@ def main():
     listener.systemThemeChanged.connect(on_system_theme_changed)
     listener.start()
     logger.debug("系统主题监听已启动")
+
+    # 用户协议与开源许可：首次启动（或协议版本升级后）必须同意才能继续
+    if not check_and_show_agreement(_lang):
+        logger.info("用户未同意用户协议，退出程序")
+        listener.requestInterruption()
+        listener.wait(2000)
+        sys.exit(0)
 
     window = MainWindow()
     window.themeListener = listener

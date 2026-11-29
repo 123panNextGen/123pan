@@ -31,15 +31,6 @@
 
 项目以 GPLv3 协议开源，代码同步托管于 [GitHub](https://github.com/123panNextGen/123pan) 和 [Codeberg](https://codeberg.org/123panNextGen/123pan)。
 
-> [!WARNING]
-> **免责声明**
->
->本项目**仅供个人学习与技术研究**，与 123 云盘官方**无任何关联**！  
->客户端能力依赖 123 云盘服务端接口，部分功能可能**随服务端策略调整而变化**！  
->软件按“现状”提供，**不作任何明示或暗示的保证**！  
->使用者应自行承担**数据丢失、账号限制、服务中断等**风险，并遵守 **123 云盘用户协议及相关法律法规**。  
->请勿将本软件用于**商业用途**！
-
 ## 功能特性
 
 ### 文件管理
@@ -186,6 +177,9 @@ uv run pytest --cov              # 生成覆盖率报告
 ## 开源协议
 
 本项目基于 [GNU General Public License v3.0](./LICENSE) 开源。
+
+### 用户协议与开源许可声明
+[ZH](src/app/resource/agreement/user_agreement_zh_CN.md) | [EN](src/app/resource/agreement/user_agreement_en_US.md)
 
 ## 致谢
 
