@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QTableWidgetItem
 from qfluentwidgets import FluentIcon as FIF
 
 from ..common.i18n import tr
+from ..common.utils import format_file_size
 from .icons import icon
 
 
@@ -110,7 +111,7 @@ class FileTableManager:
                     tr("file.type_folder", "文件夹")
                     if file_type == 1 else tr("file.type_file", "文件")
                 )
-                size_text = format_size_text(file_size)
+                size_text = format_file_size(file_size)
 
                 # 复用已有的 QTableWidgetItem，没有才新建
                 name_item = table.item(row, 0)
@@ -237,10 +238,3 @@ class FileTableManager:
         extra = viewport - total
         if extra > 10:
             header.resizeSection(0, header.sectionSize(0) + extra)
-
-
-def format_size_text(size):
-    """文件大小格式化（延迟导入避免循环依赖）。"""
-    from ..common.utils import format_file_size
-
-    return format_file_size(size)

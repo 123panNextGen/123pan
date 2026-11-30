@@ -152,10 +152,6 @@ class FileListDB:
                 self._cache[dir_id] = cached
             return cached
 
-    def _cache_discard(self, dir_id):
-        with self._lock:
-            self._cache.pop(dir_id, None)
-
     def _migrate_legacy_json(self):
         """将旧版 JSON 缓存迁移到 SQLite（迁移后改名备份）。"""
         if not FILE_DB_PATH.exists():
