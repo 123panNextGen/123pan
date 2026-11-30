@@ -265,8 +265,9 @@ class UploadThread(QThread):
             logger.info("上传完成: %s (%.1fs)", self.task.file_name, elapsed)
         except Exception as e:
             logger.error("上传失败: %s: %s", self.task.file_name, e)
-            self.error.emit(str(e))
+            self.task.speed = 0.0
             self.status_updated.emit(tr("transfer.status_failed", "失败"))
+            self.error.emit(str(e))
 
 
 class DownloadThread(QThread):
