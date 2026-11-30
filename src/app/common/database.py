@@ -188,6 +188,16 @@ class Database:
                 logger.error("SQL 执行失败: %s | %s", sql[:80], e)
                 raise
 
+    def execute_many(self, sql, seq_of_params):
+        """批量写操作，只提交一次（用于同步指纹等大量写入）。"""
+        with self._lock:
+            try:
+                self._conn.executemany(sql, seq_of_params)
+                self._conn.commit()
+            except sqlite3.Error as e:
+                logger.error("SQL 批量执行失败: %s | %s", sql[:80], e)
+                raise
+
     def query(self, sql, params=()):
         """查询多行，返回 dict 列表。"""
         with self._lock:
