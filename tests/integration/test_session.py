@@ -99,6 +99,11 @@ class TestNetSessionSetters:
         session.set_proxy("http://127.0.0.1:8080")
         assert session._http.proxies.get("http") == "http://127.0.0.1:8080"
         assert session._http.proxies.get("https") == "http://127.0.0.1:8080"
+        # 清空 adapters 后必须重新挂载 http/https 两种协议
+        assert "http://" in session._http.adapters
+        assert "https://" in session._http.adapters
+        assert "http://" in session._transfer.adapters
+        assert "https://" in session._transfer.adapters
 
     def test_set_proxy_clear(self):
         session = NetSession()
@@ -106,11 +111,18 @@ class TestNetSessionSetters:
         session.set_proxy("")
         assert session._http.proxies == {}
         assert session._transfer.proxies == {}
+        assert "http://" in session._http.adapters
+        assert "https://" in session._http.adapters
 
     def test_set_proxy_auth(self):
         session = NetSession()
         session.set_proxy_auth("http", "proxy.example.com", 3128, "user", "pass")
         assert session._http.proxies.get("http") == "http://user:pass@proxy.example.com:3128"
+
+    def test_transfer_session_mounts_http_and_https(self):
+        session = NetSession()
+        assert "http://" in session._transfer.adapters
+        assert "https://" in session._transfer.adapters
 
 
 class TestNetSessionSafeJson:

@@ -48,6 +48,17 @@ def _make_job(**overrides):
     return job
 
 
+def test_batch_set_fingerprints(tmp_db):
+    from src.app.common.sync_store import SyncStore
+
+    store = SyncStore()
+    store.set_fingerprints(7, [("a.txt", 1, 100), ("b.txt", 2, 200)])
+    assert store.get_fingerprints(7) == {
+        "a.txt": (1, 100),
+        "b.txt": (2, 200),
+    }
+
+
 class TestBuildLocalIndex:
     def test_index_files_and_dirs(self, tmp_path):
         root = _local_root(tmp_path)

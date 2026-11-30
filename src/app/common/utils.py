@@ -8,8 +8,21 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 """
 
+import re
+from urllib.parse import urlparse
+
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QHeaderView
+
+# 跨平台文件名中的非法/控制字符（Windows 限制最严格，统一按此处理）
+_INVALID_FILENAME_CHARS = re.compile(r"[\x00-\x1f\x7f<>:\"|?*]")
+
+# Windows 保留设备名（不区分大小写，带扩展名同样保留）
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
 
 
 def format_file_size(size):
@@ -38,6 +51,44 @@ def format_file_size(size):
     if unit_index == 0:
         return f"{int(rounded)} {units[unit_index]}"
     return f"{rounded} {units[unit_index]}"
+
+
+def safe_filename(name, fallback="download"):
+    """把服务端返回的文件名转换为可安全用于本地路径的文件名。
+
+    仅取最后一段路径并替换非法字符，避免形如 ``../../evil`` 的文件名
+    在拼接保存目录时越出目标目录（路径穿越），也避免 Windows 上的
+    非法字符导致保存失败。
+
+    Args:
+        name: 原始文件名（可能含路径分隔符或非法字符）。
+        fallback: 清洗后为空时使用的备用名称。
+
+    Returns:
+        可安全拼接的文件名。
+    """
+    raw = str(name or "")
+    # 同时处理 Windows 反斜杠与 POSIX 斜杠分隔符
+    raw = raw.replace("\\", "/").rsplit("/", 1)[-1]
+    raw = _INVALID_FILENAME_CHARS.sub("_", raw).strip().rstrip(". ")
+    if not raw or raw in {".", ".."}:
+        return fallback
+    # 保留设备名即使带扩展名也无法在 Windows 上创建
+    if raw.split(".", 1)[0].upper() in _WINDOWS_RESERVED_NAMES:
+        raw = "_" + raw
+    # 大部分文件系统单个文件名上限 255 字节，留出扩展名/后缀余量
+    return raw[:200]
+
+
+def redact_url(url):
+    """只保留 URL 的协议与主机，用于日志中隐藏签名/token 等敏感参数。"""
+    try:
+        parsed = urlparse(str(url or ""))
+    except ValueError:
+        return "<invalid-url>"
+    if not parsed.netloc:
+        return "<invalid-url>"
+    return f"{parsed.scheme}://{parsed.netloc}/..."
 
 
 def format_speed(bps):

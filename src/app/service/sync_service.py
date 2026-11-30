@@ -160,6 +160,7 @@ class SyncService:
 
         uploads = []
         dirs_to_create = []
+        matched_fingerprints = []
 
         for rel, info in local_index.items():
             parent_rel = rel.rsplit("/", 1)[0] if "/" in rel else ""
@@ -186,12 +187,13 @@ class SyncService:
 
             # 首次同步：云端大小一致视为已同步（记录指纹，跳过上传）
             if remote is not None and int(remote.get("Size", 0) or 0) == info["size"]:
-                self._store.set_fingerprint(
-                    job_id, rel, info["size"], info["mtime"]
-                )
+                matched_fingerprints.append((rel, info["size"], info["mtime"]))
                 continue
 
             uploads.append((rel, info["abs"], parent_rel, remote is None))
+
+        # 合并为一次事务写入，避免大量文件时逐条提交
+        self._store.set_fingerprints(job_id, matched_fingerprints)
 
         deletes = []
         if delete_remote:
@@ -279,8 +281,10 @@ class SyncService:
 
         # 5. 上传文件
         total = len(uploads)
+        pending_fingerprints = []
         for i, (rel, abs_path, parent_rel, is_new) in enumerate(uploads, start=1):
             if _cancelled():
+                self._store.set_fingerprints(job_id, pending_fingerprints)
                 return False, stats
             parent_id = dir_id_map.get(parent_rel)
             if parent_id is None:
@@ -294,16 +298,23 @@ class SyncService:
                 dup_choice = 2 if not is_new else 0
                 result = self._upload.up_load(abs_path, parent_id, dup_choice=dup_choice)
                 if result == "已取消":
+                    self._store.set_fingerprints(job_id, pending_fingerprints)
                     return False, stats
                 if is_new:
                     stats["added"] += 1
                 else:
                     stats["updated"] += 1
                 info = local_index[rel]
-                self._store.set_fingerprint(job_id, rel, info["size"], info["mtime"])
+                pending_fingerprints.append((rel, info["size"], info["mtime"]))
+                if len(pending_fingerprints) >= 100:
+                    self._store.set_fingerprints(job_id, pending_fingerprints)
+                    pending_fingerprints.clear()
             except Exception as e:
                 logger.error("同步上传失败: %s (%s)", rel, e)
                 stats["failed"] += 1
+
+        # 刷出剩余指纹，避免同步结束时遗漏
+        self._store.set_fingerprints(job_id, pending_fingerprints)
 
         # 6. 删除云端多余条目（仅当 delete_remote 开启），文件优先、目录自底向上
         if deletes:

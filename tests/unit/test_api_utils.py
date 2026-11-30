@@ -8,7 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 """
 
-from src.app.common.utils import format_file_size
+from src.app.common.utils import format_file_size, redact_url, safe_filename
 
 
 class TestFormatFileSize:
@@ -36,17 +36,51 @@ class TestFormatFileSize:
         assert "TB" in result
 
 
+class TestSafeFilename:
+    def test_strips_path_traversal(self):
+        assert safe_filename("../../etc/passwd") == "passwd"
+        assert safe_filename("..\\..\\windows\\evil.exe") == "evil.exe"
+        assert safe_filename("/absolute/path/file.txt") == "file.txt"
+
+    def test_replaces_invalid_chars(self):
+        assert safe_filename('a<b>c:d"e|f?g*h.txt') == "a_b_c_d_e_f_g_h.txt"
+        assert safe_filename("line\nbreak.txt") == "line_break.txt"
+
+    def test_reserved_and_empty_names(self):
+        assert safe_filename("CON") == "_CON"
+        assert safe_filename("con.txt") == "_con.txt"
+        assert safe_filename("") == "download"
+        assert safe_filename("..") == "download"
+        assert safe_filename(None) == "download"
+
+    def test_keeps_normal_names(self):
+        assert safe_filename("普通文件.tar.gz") == "普通文件.tar.gz"
+        assert safe_filename("photo (1).png") == "photo (1).png"
+
+
+class TestRedactUrl:
+    def test_hides_path_and_query(self):
+        assert (
+            redact_url("https://cdn.example.com/a/b?token=secret")
+            == "https://cdn.example.com/..."
+        )
+
+    def test_invalid_url(self):
+        assert redact_url("") == "<invalid-url>"
+        assert redact_url("not a url") == "<invalid-url>"
+
+
 class TestConfigureResizableHeader:
     """可交互调整列宽配置。"""
 
     def _make(self):
-        from PySide6.QtWidgets import QApplication, QHeaderView
+        from PySide6.QtWidgets import QApplication
 
         from qfluentwidgets import TableWidget
 
         from src.app.common.utils import configure_resizable_header
 
-        _app = QApplication.instance() or QApplication([])
+        QApplication.instance() or QApplication([])
         table = TableWidget()
         table.setColumnCount(4)
         table.resize(600, 300)

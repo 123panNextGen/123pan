@@ -69,7 +69,6 @@ class TestComputeFileMd5Progress:
 
     def test_up_load_passes_validation_callback(self, tmp_path):
         """up_load 将 validation_callback 传给 MD5 计算。"""
-        svc = UploadService(MagicMock())
         f = tmp_path / "f.bin"
         f.write_bytes(b"x" * 100)
 
@@ -150,7 +149,7 @@ class TestUploadThreadValidationStatus:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtWidgets import QApplication
 
-        _app = QApplication.instance() or QApplication([])
+        QApplication.instance() or QApplication([])
 
         from src.app.common.i18n import tr
         from src.app.tasks.transfer_tasks import UploadTask, UploadThread

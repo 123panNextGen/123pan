@@ -26,7 +26,7 @@ from qfluentwidgets import InfoBar, MessageBox
 
 from ..common.i18n import tr
 from ..common.log import get_logger
-from ..common.utils import format_file_size
+from ..common.utils import format_file_size, safe_filename
 from ..tasks.file_tasks import (
     BatchDeleteTask,
     CheckDownloadTrafficTask,
@@ -394,15 +394,18 @@ class FileActionsMixin:
             file_id = item["file_id"]
             file_name = item["file_name"]
             file_size = item["file_size"]
+            # 服务端文件名不可直接用于本地路径：清洗路径分隔符/非法字符，
+            # 避免 "../" 等名称造成路径穿越
+            local_name = safe_filename(file_name)
 
             if ask_download_location:
                 save_path, _ = QFileDialog.getSaveFileName(
-                    self, tr("file.save_file_title", "保存文件"), str(Path(default_download_path) / file_name)
+                    self, tr("file.save_file_title", "保存文件"), str(Path(default_download_path) / local_name)
                 )
                 if not save_path:
                     continue
             else:
-                save_path = str(Path(save_dir) / file_name)
+                save_path = str(Path(save_dir) / local_name)
 
             if self.transfer_interface:
                 self.transfer_interface.add_download_task(

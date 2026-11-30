@@ -210,6 +210,24 @@ class SyncStore:
             (int(job_id), rel_path, int(size), int(mtime)),
         )
 
+    def set_fingerprints(self, job_id, items):
+        """批量记录文件指纹。
+
+        items: 可迭代的 (rel_path, size, mtime)。
+        同步大量文件时逐条提交事务开销很大，这里合并为一次提交。
+        """
+        rows = [
+            (int(job_id), rel_path, int(size), int(mtime))
+            for rel_path, size, mtime in items
+        ]
+        if not rows:
+            return
+        self._db.execute_many(
+            """INSERT OR REPLACE INTO sync_fingerprints
+               (job_id, rel_path, size, mtime) VALUES (?, ?, ?, ?)""",
+            rows,
+        )
+
     def get_fingerprints(self, job_id):
         """获取任务的全部指纹：{rel_path: (size, mtime)}。"""
         rows = self._db.query(

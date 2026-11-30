@@ -192,6 +192,21 @@ class TestFileTableManager:
 
         assert received == [({"unlimited": True}, "")]
 
+    def test_malformed_items_do_not_break_rendering(self, qapp):
+        """服务端字段缺失/非法时不应导致整个文件列表渲染失败。"""
+        table = TableWidget()
+        table.setColumnCount(4)
+        mgr = FileTableManager(table, QLabel())
+        items = [
+            {"FileId": None, "FileName": "bad.txt", "Type": None,
+             "Size": "not-a-number"},
+            {"FileId": "2", "FileName": "ok.txt", "Type": "0", "Size": "1024"},
+        ]
+        mgr.set_items(mgr.sort(items))
+        assert table.rowCount() == 2
+        assert table.item(0, 2).text() == "0 B"
+        assert table.item(1, 2).text() == "1.0 KB"
+
     def test_sort_folders_first(self, qapp):
         table = TableWidget()
         table.setColumnCount(4)
@@ -323,6 +338,21 @@ class TestFileTreeManager:
         mgr.update_folders(0, [{"FileId": 10, "FileName": "子目录"}])
         child = mgr.find_item(10)
         assert mgr.build_path_stack(child) == [(0, "根目录"), (10, "子目录")]
+
+    def test_lazy_load_error_allows_retry(self, qapp):
+        """加载失败后应恢复占位符，再次展开可重新发起加载。"""
+        mgr = FileTreeManager(QTreeWidget())
+        mgr.init_tree()
+        mgr.update_folders(0, [{"FileId": 10, "FileName": "子目录"}])
+        child = mgr.find_item(10)
+
+        calls = []
+        mgr.ensure_loaded(child, lambda d, i: calls.append(d))
+        mgr.on_folder_loaded(child, 10, [], "network error")
+        assert calls == [10]
+        # 失败后状态重置，允许重试
+        mgr.ensure_loaded(child, lambda d, i: calls.append(d))
+        assert calls == [10, 10]
 
     def test_lazy_load(self, qapp):
         mgr = FileTreeManager(QTreeWidget())

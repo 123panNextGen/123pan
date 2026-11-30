@@ -9,7 +9,6 @@ the Free Software Foundation, either version 3 of the License, or
 """
 
 import concurrent.futures
-import logging
 import random
 import threading
 import time
@@ -18,9 +17,11 @@ from typing import Callable, Optional
 
 import requests
 
+from ..common.log import get_logger
+from ..common.utils import redact_url
 from .download_url import is_safe_download_url
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # CDN 限流 / 服务器临时故障状态码：需要更长的退避重试，而非直接判失败
 _THROTTLE_STATUS_CODES = (429, 500, 502, 503, 504)
@@ -227,7 +228,7 @@ class DownloadEngine:
         data = body.get("data") or {}
         redirect_url = data.get("RedirectUrl", data.get("redirect_url", ""))
         if redirect_url and is_safe_download_url(redirect_url):
-            logger.debug("检测到 JSON 重定向: %s ...", redirect_url[:80])
+            logger.debug("检测到 JSON 重定向: %s", redact_url(redirect_url))
             return redirect_url
         return ""
 
@@ -303,9 +304,9 @@ class DownloadEngine:
                         )
                         if redirect_url and redirect_url.startswith("http"):
                             logger.info(
-                                "单线程下载遇到 JSON 重定向: %s -> %s ...",
+                                "单线程下载遇到 JSON 重定向: %s -> %s",
                                 file_path.name,
-                                redirect_url[:80],
+                                redact_url(redirect_url),
                             )
                             return self._download_single(
                                 redirect_url, file_path, file_size,

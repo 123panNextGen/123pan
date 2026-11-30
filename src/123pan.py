@@ -28,7 +28,7 @@ from qfluentwidgets.common.style_sheet import updateStyleSheet
 from app.common.log import get_logger, set_log_level
 from app.common.config import ConfigManager
 from app.common.i18n import init_i18n
-from app.common import resource  # 注册 Qt 资源（qss 等，:/(prefix)/... 路径）
+from app.common import resource  # noqa: F401 - 导入即注册 Qt 资源（qss 等）
 from app.view.main_window import MainWindow
 
 logger = get_logger("123pan")

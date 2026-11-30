@@ -185,16 +185,23 @@ class Pan123:
         return self.get_dir_by_id(self.parent_file_id, save, force_refresh=force_refresh)
 
     def get_dir_by_id(self, file_id, save=True, all=False, limit=100,  # pylint: disable=redefined-builtin
-                      force_refresh=False):
+                      force_refresh=False, _retried=False):
         code, items, total, all_file, _ = self._file.get_dir_by_id(
             file_id, page=self.file_page, list_len=len(self.list),
             all=all, limit=limit, force_refresh=force_refresh,
         )
         if code == 2:
+            if _retried:
+                # 已重新登录过仍然返回 token 过期：停止递归，避免无限重试
+                logger.error("重新登录后仍提示 token 过期: file_id=%s", file_id)
+                return code, []
             logger.warning("token 过期，正在尝试重新登录")
             login_code = self.login()
             if login_code == 200:
-                return self.get_dir_by_id(file_id, save, all, limit, force_refresh)
+                return self.get_dir_by_id(
+                    file_id, save=save, all=all, limit=limit,
+                    force_refresh=force_refresh, _retried=True,
+                )
             logger.error("重新登录失败")
             return code, []
         if code != 0:

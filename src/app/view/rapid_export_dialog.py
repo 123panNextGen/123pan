@@ -11,7 +11,6 @@ the Free Software Foundation, either version 3 of the License, or
 import json
 from pathlib import Path
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,

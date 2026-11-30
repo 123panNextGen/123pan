@@ -28,8 +28,6 @@ class FileTreeManager:
         self.tree = tree
         # 目录 ID -> 树节点 缓存（避免每次全树迭代查找）
         self.item_cache = {}
-        # 是否正在后台加载子文件夹
-        self.is_loading = False
 
     # ---- 初始化 ----
 
@@ -66,25 +64,27 @@ class FileTreeManager:
             loader: 回调 (dir_id, item)，由调用方发起异步加载，
                 完成后调用 on_folder_loaded。
         """
-        if self.is_loading:
-            return
-
         loaded = item.data(0, Qt.ItemDataRole.UserRole + 1)
         dir_id = item.data(0, Qt.ItemDataRole.UserRole)
         if loaded or dir_id is None:
             return
 
-        # 标记加载中并清空占位，后台加载子文件夹
-        self.is_loading = True
+        # 标记已加载并清空占位，后台加载子文件夹。
+        # 使用节点自身状态而非全局标志，允许同时展开多个目录。
         item.setData(0, Qt.ItemDataRole.UserRole + 1, True)
         item.takeChildren()
         loader(int(dir_id), item)
 
     def on_folder_loaded(self, item, dir_id, folders, error):
         """子文件夹加载完成回调（主线程）。"""
-        self.is_loading = False
         try:
-            if error or not item.treeWidget():
+            if not item.treeWidget():
+                return
+            if error:
+                # 加载失败：重置节点状态并恢复占位符，允许用户重新展开重试
+                item.setData(0, Qt.ItemDataRole.UserRole + 1, False)
+                if item.childCount() == 0:
+                    self.add_placeholder(item)
                 return
             if item.data(0, Qt.ItemDataRole.UserRole) != dir_id:
                 return  # 用户已切换目录，丢弃过期结果

@@ -39,19 +39,9 @@ from ..tasks.file_tasks import (
 )
 from ..tasks.signals import _TrashListSignals, _TrashOpSignals
 
+from .icons import icon as _icon
+
 logger = get_logger(__name__)
-
-# 图标缓存：避免每行重复解码 SVG 图标
-_ICON_FOLDER = None
-_ICON_FILE = None
-
-
-def _cached_icons():
-    global _ICON_FOLDER, _ICON_FILE
-    if _ICON_FOLDER is None:
-        _ICON_FOLDER = FIF.FOLDER.icon()
-        _ICON_FILE = FIF.DOCUMENT.icon()
-    return _ICON_FOLDER, _ICON_FILE
 
 
 class TrashInterface(QWidget):
@@ -199,7 +189,8 @@ class TrashInterface(QWidget):
         self.emptyLabel.setVisible(count == 0)
         if count == 0:
             self.emptyLabel.setGeometry(self.listFrame.rect())
-        folder_icon, file_icon = _cached_icons()
+        folder_icon = _icon(FIF.FOLDER)
+        file_icon = _icon(FIF.DOCUMENT)
         self.trashTable.setUpdatesEnabled(False)
         try:
             for row, item in enumerate(self._trash_items):

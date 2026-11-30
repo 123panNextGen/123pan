@@ -97,11 +97,11 @@ class TransferInterface(QWidget, TransferTableMixin):
             "maxConcurrentDownloads", _DEFAULT_MAX_CONCURRENT
         )
 
-        # 总速度汇总定时刷新（每秒）
+        # 总速度汇总定时刷新（每秒）。默认不启动，首次添加任务时再启动，
+        # 任务清空后自动停止，避免界面空闲时持续唤醒主线程。
         self._speed_timer = QTimer(self)
         self._speed_timer.setInterval(1000)
         self._speed_timer.timeout.connect(self.__update_total_speed)
-        self._speed_timer.start()
 
         self.__createTopBar()
         self.__createContent()
@@ -425,6 +425,7 @@ class TransferInterface(QWidget, TransferTableMixin):
         """
         task = UploadTask(file_name, file_size, local_path, target_dir_id)
         self.upload_tasks.append(task)
+        self._speed_timer.start()
         logger.info("添加上传任务: %s (%.2f MB)", file_name, file_size / 1024 / 1024)
         task.task_id = self._store.add_task(
             "upload",
@@ -511,6 +512,7 @@ class TransferInterface(QWidget, TransferTableMixin):
         """
         task = DownloadTask(file_name, file_size, file_id, save_path, current_dir_id)
         self.download_tasks.append(task)
+        self._speed_timer.start()
         logger.info(
             "添加下载任务: %s (%.2f MB, id=%s)",
             file_name,
@@ -991,6 +993,8 @@ class TransferInterface(QWidget, TransferTableMixin):
         self.downloadTotalSpeedLabel.setText(
             tr("transfer.total_download_speed", "↓ 下载 {}").format(format_speed(dl_speed))
         )
+        if not self.upload_tasks and not self.download_tasks:
+            self._speed_timer.stop()
 
     # ---- 历史记录 ----
 

@@ -31,6 +31,7 @@ from qfluentwidgets import (
 
 from .preview_manager import is_preview_supported, create_preview_widget
 from ..common.log import get_logger
+from ..common.utils import safe_filename
 
 logger = get_logger(__name__)
 
@@ -64,7 +65,8 @@ class _DownloadPreviewThread(QThread):
 
             # 2. 下载到临时文件
             tmp_dir = tempfile.mkdtemp(prefix="123pan_preview_")
-            tmp_path = Path(tmp_dir) / file_name
+            # 清洗服务端文件名，防止 "../" 越出临时目录
+            tmp_path = Path(tmp_dir) / safe_filename(file_name)
 
             file_size = int(self.file_info.get("Size", 0) or 0)
 

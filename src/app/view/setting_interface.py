@@ -611,7 +611,6 @@ class SettingInterface(ScrollArea):
         """应用主题模式（qfluentwidgets 全局）。"""
         try:
             from qfluentwidgets import Theme, setTheme
-            from qfluentwidgets.common.style_sheet import updateStyleSheet
 
             theme_map = {
                 "auto": Theme.AUTO,
