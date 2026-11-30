@@ -287,13 +287,13 @@ class DownloadThread(QThread):
         self._cancelled = False
         self._cancel_event = threading.Event()
         # 速度测量状态
+        self._speed = 0.0
         self._speed_ts = None
         self._speed_bytes = 0
 
     def pause(self):
         """暂停传输"""
         self._pause_event.clear()
-        self.task.speed = 0.0
         self.status_updated.emit(tr("transfer.status_paused", "已暂停"))
 
     def resume(self):
@@ -309,7 +309,6 @@ class DownloadThread(QThread):
 
     def run(self):
         try:
-            self.status_updated.emit(tr("transfer.status_downloading", "下载中"))
             logger.info(
                 "下载线程启动: %s, file_id=%s, size=%.2f MB",
                 self.task.file_name,
@@ -338,10 +337,10 @@ class DownloadThread(QThread):
                     pct = int(downloaded * 100 / total)
                     speed, ts, b = _measure_speed(
                         self._speed_ts, self._speed_bytes,
-                        self.task.speed, downloaded,
+                        self._speed, downloaded,
                     )
                     self._speed_ts, self._speed_bytes = ts, b
-                    self.task.speed = speed
+                    self._speed = speed
                     self.progress_updated.emit(pct, speed)
 
             target_file = self._find_file_info()
@@ -397,7 +396,6 @@ class DownloadThread(QThread):
                     if file_path.exists():
                         file_path.unlink()
                     temp_path.rename(file_path)
-                    self.task.speed = 0.0
                     self.progress_updated.emit(100, 0.0)
                     self.status_updated.emit(tr("transfer.status_completed", "已完成"))
                     self.completed.emit()
@@ -416,14 +414,12 @@ class DownloadThread(QThread):
 
             # 取消优先于失败处理：已取消时不报错，临时文件保留供续传
             if self._cancelled:
-                self.task.speed = 0.0
                 self.status_updated.emit(tr("transfer.status_cancelled", "已取消"))
                 return
 
             if not success:
                 raise RuntimeError("下载失败")
 
-            self.task.speed = 0.0
             self.progress_updated.emit(100, 0.0)
             self.status_updated.emit(tr("transfer.status_completed", "已完成"))
             self.completed.emit()
@@ -442,8 +438,8 @@ class DownloadThread(QThread):
                 type(e).__name__,
                 e,
             )
-            self.error.emit(str(e))
             self.status_updated.emit(tr("transfer.status_failed", "失败"))
+            self.error.emit(str(e))
 
     def _find_file_info(self):
         """在多个数据源中查找文件信息。"""

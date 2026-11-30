@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
 )
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Slot
 
 from qfluentwidgets import FluentIcon as FIF
 from qfluentwidgets import (
@@ -502,20 +502,13 @@ class TransferInterface(QWidget, TransferTableMixin):
     def __start_download_thread(self, task):
         """启动单个下载线程。"""
         thread = DownloadThread(task, self.pan)
-        thread.progress_updated.connect(
-            lambda progress, speed, t=task: self.__update_task_progress(
-                t, progress, speed
-            )
-        )
-        thread.status_updated.connect(
-            lambda status, t=task: self.__update_task_status(t, status)
-        )
-        thread.completed.connect(
-            lambda t=task, th=thread: self.__on_thread_finished(t, th, "download")
-        )
-        thread.error.connect(
-            lambda err, t=task, th=thread: self.__on_thread_error(t, th, err)
-        )
+        task.status = tr("transfer.status_downloading", "下载中")
+        task.speed = 0.0
+        self.__update_single_task_row(task)
+        thread.progress_updated.connect(self.__download_progress)
+        thread.status_updated.connect(self.__download_status)
+        thread.completed.connect(self.__download_completed)
+        thread.error.connect(self.__download_error)
         self.download_threads.append(thread)
         self._active_download_count += 1
         if task.task_id is not None:
@@ -527,6 +520,34 @@ class TransferInterface(QWidget, TransferTableMixin):
             self._active_download_count,
             self._max_concurrent_downloads,
         )
+
+    @Slot(int, float)
+    def __download_progress(self, progress, speed):
+        thread = self.sender()
+        if thread in self.download_threads:
+            task = thread.task
+            if task.status == tr("transfer.status_paused", "已暂停"):
+                speed = 0.0
+            self.__update_task_progress(task, progress, speed)
+
+    @Slot(str)
+    def __download_status(self, status):
+        thread = self.sender()
+        if thread in self.download_threads:
+            thread.task.speed = 0.0
+            self.__update_task_status(thread.task, status)
+
+    @Slot()
+    def __download_completed(self):
+        thread = self.sender()
+        if thread in self.download_threads:
+            self.__on_thread_finished(thread.task, thread, "download")
+
+    @Slot(str)
+    def __download_error(self, error):
+        thread = self.sender()
+        if thread in self.download_threads:
+            self.__on_thread_error(thread.task, thread, error)
 
     def __update_task_progress(self, task, progress, speed=0.0):
         """更新任务进度与实时速度（只刷新变更行，避免遍历整表）。"""
@@ -837,8 +858,6 @@ class TransferInterface(QWidget, TransferTableMixin):
             if task is None:
                 break
             self._pending_download_queue.remove(task)
-            if task.status == tr("transfer.status_queued", "排队中"):
-                task.status = tr("transfer.status_waiting", "等待中")
             self.__start_download_thread(task)
             started = True
         if started:
@@ -870,6 +889,7 @@ class TransferInterface(QWidget, TransferTableMixin):
 
         task.status = tr("transfer.status_waiting", "等待中")
         task.progress = 0
+        task.speed = 0.0
         task.history_recorded = False
 
         # 重新建立活动任务记录（若此前已清理）
@@ -916,7 +936,14 @@ class TransferInterface(QWidget, TransferTableMixin):
     def __update_total_speed(self):
         """汇总当前上传/下载总速度并更新顶栏标签（由 QTimer 周期触发）。"""
         ul_speed = sum(t.speed for t in self.upload_tasks)
-        dl_speed = sum(t.speed for t in self.download_tasks)
+        active = (
+            tr("transfer.status_downloading", "下载中"),
+            tr("transfer.status_resuming", "续传中"),
+        )
+        dl_speed = sum(
+            thread.task.speed for thread in self.download_threads
+            if thread.task.status in active
+        )
         self.uploadTotalSpeedLabel.setText(
             tr("transfer.total_upload_speed", "↑ 上传 {}").format(format_speed(ul_speed))
         )
