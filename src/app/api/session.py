@@ -38,6 +38,20 @@ from .model import (
 logger = logging.getLogger(__name__)
 
 
+def _mount_http_adapters(session):
+    """为 Session 挂载带连接池的 HTTP/HTTPS 适配器。
+
+    必须同时挂载 http:// 与 https://：一旦调用 adapters.clear()，
+    requests 自带的默认适配器也会被移除，只挂 https 会让 http 请求
+    直接报 "No connection adapters were found"。
+    """
+    adapter = requests.adapters.HTTPAdapter(
+        pool_connections=16, pool_maxsize=32
+    )
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+
+
 class _ApiSession(requests.Session):
     # 主 API 域名的 netloc（预计算，避免每个请求重复 urlparse）
     _PRIMARY_NETLOC = urlparse(BASE_URL).netloc
@@ -89,11 +103,7 @@ class NetSession(FileSessionMixin, DownloadEngine):
         # 不携带 123pan 鉴权头，并扩大连接池以适配多线程分片传输，
         # 复用 TCP/TLS 连接，避免每个分片都重新握手。
         self._transfer = requests.Session()
-        transfer_adapter = requests.adapters.HTTPAdapter(
-            pool_connections=16, pool_maxsize=32
-        )
-        self._transfer.mount("https://", transfer_adapter)
-        self._transfer.mount("https://", transfer_adapter)
+        _mount_http_adapters(self._transfer)
 
         # 多线程下载配置
         self._multi_thread_enabled: bool = True
@@ -198,25 +208,12 @@ class NetSession(FileSessionMixin, DownloadEngine):
                        传空字符串则清除代理。
         """
         proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
-        # 清除现有代理适配器
+        # 清除现有代理适配器后必须重新挂载 http/https 两种协议的适配器，
+        # 否则 requests 默认适配器会被一并清掉，导致后续请求无适配器可用。
         self._http.adapters.clear()
         self._transfer.adapters.clear()
-        if proxy_url:
-            # 为带代理的 session 重新挂载适配器
-            for session in (self._http, self._transfer):
-                adapter = requests.adapters.HTTPAdapter(
-                    pool_connections=16, pool_maxsize=32
-                )
-                session.mount("https://", adapter)
-                session.mount("https://", adapter)
-        else:
-            # 恢复无代理状态
-            for session in (self._http, self._transfer):
-                adapter = requests.adapters.HTTPAdapter(
-                    pool_connections=16, pool_maxsize=32
-                )
-                session.mount("https://", adapter)
-                session.mount("https://", adapter)
+        _mount_http_adapters(self._http)
+        _mount_http_adapters(self._transfer)
         self._http.proxies = proxies or {}
         self._transfer.proxies = proxies or {}
 
