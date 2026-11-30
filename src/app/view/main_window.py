@@ -320,6 +320,10 @@ class MainWindow(FluentWindow):
             dlg = LoginDialog(self)
             if dlg.exec() == QDialog.DialogCode.Accepted:
                 self.pan = dlg.get_pan()
+                # 重新登录成功后必须恢复登录态与同步调度器的 pan，
+                # 否则「关闭到托盘」和后台定时同步会保持登出后的空状态。
+                self._logged_in = True
+                self._sync_manager.set_pan(self.pan)
                 logger.info(
                     "新登录成功: %s",
                     self.pan.user_name if hasattr(self.pan, "user_name") else "?",
