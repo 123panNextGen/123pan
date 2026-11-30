@@ -8,7 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 """
 
-from src.app.common.utils import format_file_size
+from src.app.common.utils import format_file_size, safe_filename
 
 
 class TestFormatFileSize:
@@ -34,6 +34,28 @@ class TestFormatFileSize:
     def test_tb(self):
         result = format_file_size(1099511627776)
         assert "TB" in result
+
+
+class TestSafeFilename:
+    def test_strips_path_traversal(self):
+        assert safe_filename("../../etc/passwd") == "passwd"
+        assert safe_filename("..\\..\\windows\\evil.exe") == "evil.exe"
+        assert safe_filename("/absolute/path/file.txt") == "file.txt"
+
+    def test_replaces_invalid_chars(self):
+        assert safe_filename('a<b>c:d"e|f?g*h.txt') == "a_b_c_d_e_f_g_h.txt"
+        assert safe_filename("line\nbreak.txt") == "line_break.txt"
+
+    def test_reserved_and_empty_names(self):
+        assert safe_filename("CON") == "_CON"
+        assert safe_filename("con.txt") == "_con.txt"
+        assert safe_filename("") == "download"
+        assert safe_filename("..") == "download"
+        assert safe_filename(None) == "download"
+
+    def test_keeps_normal_names(self):
+        assert safe_filename("普通文件.tar.gz") == "普通文件.tar.gz"
+        assert safe_filename("photo (1).png") == "photo (1).png"
 
 
 class TestConfigureResizableHeader:
