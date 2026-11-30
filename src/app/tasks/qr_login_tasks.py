@@ -28,8 +28,10 @@ def _emit_safe(signals, signal_name, *args):
     try:
         if shiboken6.isValid(signals):
             getattr(signals, signal_name).emit(*args)
+            return True
     except RuntimeError:
         pass
+    return False
 
 
 class QRGenerateTask(QRunnable):
@@ -86,6 +88,7 @@ class QRLoginVerifyTask(QRunnable):
         self.setAutoDelete(True)
 
     def run(self):
+        pan = None
         try:
             # 微信扫码：即使取得 wxCode 也暂不支持，提示改用 123云盘 App
             if self._scan_platform == 4 and not self._token:
@@ -127,11 +130,16 @@ class QRLoginVerifyTask(QRunnable):
                 return
             pan.user_name = result.data.nickname or str(result.data.uid)
             logger.info("扫码登录验证成功: user=%s", pan.user_name)
-            _emit_safe(self.signals, "success", pan)
+            # 信号发送成功说明界面已接管 pan 的生命周期；否则关闭会话，
+            # 避免登录框已销毁时泄漏连接池。
+            if _emit_safe(self.signals, "success", pan):
+                pan = None
         except Exception as e:
             logger.error("扫码登录验证异常: %s", e)
             _emit_safe(self.signals, "error", str(e))
         finally:
+            if pan is not None:
+                pan.close()
             if self._pan_temp is not None:
                 self._pan_temp.close()
                 self._pan_temp = None

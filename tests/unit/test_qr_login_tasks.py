@@ -165,6 +165,7 @@ class TestQRLoginVerifyTask:
             task.run()
 
         assert any("验证失败" in e for e in errors)
+        mock_pan.close.assert_called_once()
 
     def test_exception_emits_error(self):
         mock_pan = MagicMock()
@@ -177,3 +178,4 @@ class TestQRLoginVerifyTask:
             task.run()
 
         assert errors == ["boom"]
+        mock_pan.close.assert_called_once()
