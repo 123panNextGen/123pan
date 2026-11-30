@@ -9,6 +9,7 @@ the Free Software Foundation, either version 3 of the License, or
 """
 
 import re
+from urllib.parse import urlparse
 
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QHeaderView
@@ -77,6 +78,17 @@ def safe_filename(name, fallback="download"):
         raw = "_" + raw
     # 大部分文件系统单个文件名上限 255 字节，留出扩展名/后缀余量
     return raw[:200]
+
+
+def redact_url(url):
+    """只保留 URL 的协议与主机，用于日志中隐藏签名/token 等敏感参数。"""
+    try:
+        parsed = urlparse(str(url or ""))
+    except ValueError:
+        return "<invalid-url>"
+    if not parsed.netloc:
+        return "<invalid-url>"
+    return f"{parsed.scheme}://{parsed.netloc}/..."
 
 
 def format_speed(bps):

@@ -8,7 +8,7 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 """
 
-from src.app.common.utils import format_file_size, safe_filename
+from src.app.common.utils import format_file_size, redact_url, safe_filename
 
 
 class TestFormatFileSize:
@@ -56,6 +56,18 @@ class TestSafeFilename:
     def test_keeps_normal_names(self):
         assert safe_filename("普通文件.tar.gz") == "普通文件.tar.gz"
         assert safe_filename("photo (1).png") == "photo (1).png"
+
+
+class TestRedactUrl:
+    def test_hides_path_and_query(self):
+        assert (
+            redact_url("https://cdn.example.com/a/b?token=secret")
+            == "https://cdn.example.com/..."
+        )
+
+    def test_invalid_url(self):
+        assert redact_url("") == "<invalid-url>"
+        assert redact_url("not a url") == "<invalid-url>"
 
 
 class TestConfigureResizableHeader:
