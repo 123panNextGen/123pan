@@ -74,13 +74,13 @@ class TestConfigureResizableHeader:
     """可交互调整列宽配置。"""
 
     def _make(self):
-        from PySide6.QtWidgets import QApplication, QHeaderView
+        from PySide6.QtWidgets import QApplication
 
         from qfluentwidgets import TableWidget
 
         from src.app.common.utils import configure_resizable_header
 
-        _app = QApplication.instance() or QApplication([])
+        QApplication.instance() or QApplication([])
         table = TableWidget()
         table.setColumnCount(4)
         table.resize(600, 300)

@@ -8,8 +8,6 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 """
 
-from unittest.mock import MagicMock
-
 from src.app.tasks.file_tasks import UploadFolderTask
 from src.app.tasks.signals import _UploadFolderSignals
 
