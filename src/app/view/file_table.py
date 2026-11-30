@@ -43,6 +43,14 @@ def _file_icon(file_name):
     return icon(_FILE_ICON_MAP.get(extension, FIF.DOCUMENT))
 
 
+def _as_int(value, default=0):
+    """安全转换为整数，非法值回退到默认值。"""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return default
+
+
 def format_date_text(ts):
     """将时间戳格式化为 'YYYY-MM-DD HH:MM'，非法值返回空串。"""
     if not ts:
@@ -100,17 +108,17 @@ class FileTableManager:
             table.setRowCount(count)
 
             folder_icon = icon(FIF.FOLDER)
+            # 类型文案只随语言变化，按批预计算，避免每行重复查表
+            folder_text = tr("file.type_folder", "文件夹")
+            file_text = tr("file.type_file", "文件")
 
             for row, file_item in enumerate(items):
                 file_name = file_item.get("FileName", "")
-                file_type = int(file_item.get("Type", 0))
-                file_size = int(file_item.get("Size", 0) or 0)
-                file_id = int(file_item.get("FileId", 0) or 0)
+                file_type = _as_int(file_item.get("Type", 0))
+                file_size = _as_int(file_item.get("Size", 0))
+                file_id = _as_int(file_item.get("FileId", 0))
 
-                type_text = (
-                    tr("file.type_folder", "文件夹")
-                    if file_type == 1 else tr("file.type_file", "文件")
-                )
+                type_text = folder_text if file_type == 1 else file_text
                 size_text = format_file_size(file_size)
 
                 # 复用已有的 QTableWidgetItem，没有才新建
@@ -157,7 +165,7 @@ class FileTableManager:
         folders = []
         files = []
         for item in items:
-            if int(item.get("Type", 0)) == 1:
+            if _as_int(item.get("Type", 0)) == 1:
                 folders.append(item)
             else:
                 files.append(item)
@@ -168,8 +176,8 @@ class FileTableManager:
             folders.sort(key=key_func, reverse=reverse)
             files.sort(key=key_func, reverse=reverse)
         elif self.sort_mode == self.SORT_SIZE:  # 按大小
-            folders.sort(key=lambda x: int(x.get("Size", 0) or 0), reverse=reverse)
-            files.sort(key=lambda x: int(x.get("Size", 0) or 0), reverse=reverse)
+            folders.sort(key=lambda x: _as_int(x.get("Size", 0)), reverse=reverse)
+            files.sort(key=lambda x: _as_int(x.get("Size", 0)), reverse=reverse)
         elif self.sort_mode == self.SORT_DATE:  # 按日期
             def _date_key(item):
                 ts = (
@@ -177,7 +185,7 @@ class FileTableManager:
                     or item.get("CreateAt", item.get("createAt", 0))
                     or 0
                 )
-                return int(ts)
+                return _as_int(ts)
 
             folders.sort(key=_date_key, reverse=reverse)
             files.sort(key=_date_key, reverse=reverse)

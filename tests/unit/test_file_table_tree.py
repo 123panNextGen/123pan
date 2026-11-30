@@ -192,6 +192,21 @@ class TestFileTableManager:
 
         assert received == [({"unlimited": True}, "")]
 
+    def test_malformed_items_do_not_break_rendering(self, qapp):
+        """服务端字段缺失/非法时不应导致整个文件列表渲染失败。"""
+        table = TableWidget()
+        table.setColumnCount(4)
+        mgr = FileTableManager(table, QLabel())
+        items = [
+            {"FileId": None, "FileName": "bad.txt", "Type": None,
+             "Size": "not-a-number"},
+            {"FileId": "2", "FileName": "ok.txt", "Type": "0", "Size": "1024"},
+        ]
+        mgr.set_items(mgr.sort(items))
+        assert table.rowCount() == 2
+        assert table.item(0, 2).text() == "0 B"
+        assert table.item(1, 2).text() == "1.0 KB"
+
     def test_sort_folders_first(self, qapp):
         table = TableWidget()
         table.setColumnCount(4)
