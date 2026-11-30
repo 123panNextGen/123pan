@@ -339,6 +339,21 @@ class TestFileTreeManager:
         child = mgr.find_item(10)
         assert mgr.build_path_stack(child) == [(0, "根目录"), (10, "子目录")]
 
+    def test_lazy_load_error_allows_retry(self, qapp):
+        """加载失败后应恢复占位符，再次展开可重新发起加载。"""
+        mgr = FileTreeManager(QTreeWidget())
+        mgr.init_tree()
+        mgr.update_folders(0, [{"FileId": 10, "FileName": "子目录"}])
+        child = mgr.find_item(10)
+
+        calls = []
+        mgr.ensure_loaded(child, lambda d, i: calls.append(d))
+        mgr.on_folder_loaded(child, 10, [], "network error")
+        assert calls == [10]
+        # 失败后状态重置，允许重试
+        mgr.ensure_loaded(child, lambda d, i: calls.append(d))
+        assert calls == [10, 10]
+
     def test_lazy_load(self, qapp):
         mgr = FileTreeManager(QTreeWidget())
         mgr.init_tree()
