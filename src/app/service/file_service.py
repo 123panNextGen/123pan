@@ -21,6 +21,9 @@ logger = get_logger(__name__)
 # 值越小加载越快，0 表示不节流。普通分页（all=False）不受影响。
 _PAGE_THROTTLE_SECONDS = 0.5
 
+# 单次加载的最大分页数（防御服务端 total 异常或始终返回空页导致死循环）
+_MAX_PAGES_PER_LOAD = 1000
+
 
 class FileService:
     """文件与目录管理服务。
@@ -103,6 +106,13 @@ class FileService:
             lenth_now = 0
 
         while (lenth_now < total or total == -1) and (times < get_pages or all):
+            if times >= _MAX_PAGES_PER_LOAD:
+                logger.warning(
+                    "分页数达到上限 %s，停止加载: file_id=%s, 已获取=%s/%s",
+                    _MAX_PAGES_PER_LOAD, file_id, lenth_now, total,
+                )
+                break
+
             result = self._session.get_file_list(
                 file_id=file_id, page=start_page, limit=limit, retry_login=False
             )
@@ -120,11 +130,21 @@ class FileService:
 
             file_list_data = result.data.data
             lists_page = [item.to_json() for item in file_list_data.info_list]
-            lists += lists_page
             total = file_list_data.total
             lenth_now += len(lists_page)
             start_page += 1
             times += 1
+
+            if not lists_page:
+                # 服务端返回空页但 total 仍未达成：继续请求只会得到空页，
+                # 必须主动停止，避免 all=True 时无限循环。
+                logger.warning(
+                    "第 %s 页返回空列表，停止加载: file_id=%s, 已获取=%s/%s",
+                    start_page - 1, file_id, lenth_now, total,
+                )
+                break
+
+            lists += lists_page
 
             logger.debug(
                 "分页加载: page=%s, got=%s, total=%s, accumulated=%s",
