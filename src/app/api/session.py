@@ -8,7 +8,6 @@ the Free Software Foundation, either version 3 of the License, or
 (at your option) any later version.
 """
 
-import logging
 import time
 from typing import Any, Optional, Callable
 from urllib.parse import urljoin, urlparse
@@ -24,7 +23,8 @@ from .constants import (
     LOGIN_BASE_URL,
     WEB_CLIENT_HEADERS,
 )
-from .download_engine import  DownloadEngine
+from ..common.log import get_logger
+from .download_engine import DownloadEngine
 from .session_file import FileSessionMixin
 from .model import (
     ApiCode,
@@ -35,7 +35,7 @@ from .model import (
     UserInfoModel,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def _mount_http_adapters(session):

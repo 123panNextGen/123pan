@@ -9,13 +9,14 @@ the Free Software Foundation, either version 3 of the License, or
 """
 
 import json
-import logging
 from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
 
-logger = logging.getLogger(__name__)
+from .log import get_logger
+
+logger = get_logger(__name__)
 
 # 翻译文件目录
 _TRANSLATIONS_DIR = Path(__file__).resolve().parent.parent / "resource" / "i18n"

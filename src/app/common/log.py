@@ -51,6 +51,11 @@ _current_level = logging.DEBUG
 # 所有 logger 复用同一组 handler，避免每个 logger 打开独立的文件句柄
 _shared_handlers = None
 
+# 通过 get_logger 创建/管理的 logger 名称。
+# 调整日志等级时只应影响应用自身 logger，避免把 requests/urllib3
+# 等第三方库也改成 DEBUG 而产生大量无关日志。
+_managed_loggers = set()
+
 
 def _get_handlers():
     """获取共享的文件/控制台 handler（懒创建）。"""
@@ -76,10 +81,14 @@ def _get_handlers():
 def get_logger(name: str = "123pan"):
     logger = logging.getLogger(name)
     logger.setLevel(_current_level)
+    _managed_loggers.add(name)
 
     if not logger.handlers:
         for handler in _get_handlers():
             logger.addHandler(handler)
+        # 已有 handler 的 logger 不再向 root 传播，避免宿主程序配置了
+        # root handler 时同一条日志被重复输出。
+        logger.propagate = False
 
     return logger
 
@@ -107,8 +116,8 @@ def set_log_level(level_name_or_int):
 
     _current_level = level
 
-    # 更新全部已创建 logger 的级别（含非 "123pan" 前缀的子 logger）
-    for name in list(logging.Logger.manager.loggerDict):
+    # 仅更新应用自身管理的 logger，避免影响第三方库的日志等级
+    for name in list(_managed_loggers):
         logging.getLogger(name).setLevel(level)
     for handler in _get_handlers():
         handler.setLevel(level)

@@ -9,7 +9,6 @@ the Free Software Foundation, either version 3 of the License, or
 """
 
 import concurrent.futures
-import logging
 import random
 import threading
 import time
@@ -18,9 +17,10 @@ from typing import Callable, Optional
 
 import requests
 
+from ..common.log import get_logger
 from .download_url import is_safe_download_url
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # CDN 限流 / 服务器临时故障状态码：需要更长的退避重试，而非直接判失败
 _THROTTLE_STATUS_CODES = (429, 500, 502, 503, 504)
