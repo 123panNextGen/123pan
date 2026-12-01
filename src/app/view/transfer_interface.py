@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
 )
 
+import time
+
 from PySide6.QtCore import Qt, QTimer, Slot
 
 from qfluentwidgets import FluentIcon as FIF
@@ -52,6 +54,7 @@ from ..common.transfer_store import (
 
 from ..common.log import get_logger
 from ..common.i18n import tr
+from ..common.traffic_notice import is_traffic_related_error
 
 from ..tasks.transfer_tasks import (
     UploadTask,
@@ -61,6 +64,7 @@ from ..tasks.transfer_tasks import (
 )
 from .transfer_table import TransferTableMixin, transfer_status_text
 from .dialogs import DuplicateFileDialog
+from .traffic_notice import show_traffic_limit_notice
 
 logger = get_logger(__name__)
 
@@ -88,6 +92,8 @@ class TransferInterface(QWidget, TransferTableMixin):
         # 避免在 UI 线程长时间 wait，也避免在运行中被 GC 销毁
         self._retiring_threads = []
         self.pan = None  # Pan123实例
+        # 流量限制公告提示时间（避免批量失败时连续弹窗）
+        self._traffic_notice_shown_at = 0.0
 
         # 传输任务持久化（历史记录 / 断点续传）
         self._store = TransferStore()
@@ -728,6 +734,17 @@ class TransferInterface(QWidget, TransferTableMixin):
             self.__start_next_pending_download()
         # 上传失败保留活动任务记录（含 S3 会话），支持重试续传
         self.__record_history(task, task_type, keep_active=(task_type == "upload"))
+        self.__show_traffic_notice_if_needed(error)
+
+    def __show_traffic_notice_if_needed(self, error):
+        """上传/下载因流量限制失败时展示官方公告（30 秒内只提示一次）。"""
+        if not is_traffic_related_error(error):
+            return
+        now = time.monotonic()
+        if now - self._traffic_notice_shown_at < 30:
+            return
+        self._traffic_notice_shown_at = now
+        show_traffic_limit_notice(self, detail=str(error or ""))
 
     def __cleanup_thread(self, thread, task_type):
         """断开线程所有信号并从列表中移除，释放资源。"""

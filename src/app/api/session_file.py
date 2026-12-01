@@ -379,6 +379,7 @@ class FileSessionMixin:
         if error:
             return error
         code = body.get("code", -1)
+        limit_code = code if code in self._DOWNLOAD_LIMIT_CODES else None
         logger.debug(
             "获取下载链接 (%.2fs): name=%s, type=%s, code=%s",
             elapsed,
@@ -428,11 +429,12 @@ class FileSessionMixin:
         download_url = data.get("DownloadUrl", data.get("downloadUrl", ""))
         if not download_url:
             logger.error("响应中未找到下载链接: name=%s", file_name)
+            # 若服务端明确返回流量限制码，保留该码供界面区分失败原因
             return ApiReturnModel(
-                code=-1,
-                api_code=-1,
+                code=limit_code if limit_code is not None else -1,
+                api_code=limit_code if limit_code is not None else -1,
                 api_code_enum=ApiCode.fail,
-                msg="响应中未找到下载链接",
+                msg=body.get("message", "") or "响应中未找到下载链接",
             )
 
         # 模拟 123pan_unlock.js: 重写下载 URL 绕过限制

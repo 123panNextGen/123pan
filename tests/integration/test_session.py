@@ -323,6 +323,21 @@ class TestNetSessionHttp:
         assert result.data == "https://resolved.example.com/file"
 
     @responses.activate
+    def test_get_file_link_keeps_traffic_limit_code(self):
+        """流量限制且无法绕过时保留 5113/5114，供界面提示公告。"""
+        responses.post(
+            "https://www.123pan.cn/a/api/file/download_info",
+            json={"code": 5113, "message": "下载流量不足", "data": {}},
+            status=200,
+        )
+        session = NetSession()
+        file_info = {"FileId": 42, "fileName": "doc.pdf", "Type": 0, "Size": 1024,
+                     "Etag": "abc", "S3KeyFlag": ""}
+        result = session.get_file_link(file_info)
+        assert result.code == 5113
+        assert result.msg == "下载流量不足"
+
+    @responses.activate
     def test_get_file_link_network_error(self):
         responses.post(
             "https://www.123pan.cn/a/api/file/download_info",
