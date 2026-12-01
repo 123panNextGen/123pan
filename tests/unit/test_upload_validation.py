@@ -151,7 +151,6 @@ class TestUploadThreadValidationStatus:
 
         QApplication.instance() or QApplication([])
 
-        from src.app.common.i18n import tr
         from src.app.tasks.transfer_tasks import UploadTask, UploadThread
 
         f = tmp_path / "f.bin"

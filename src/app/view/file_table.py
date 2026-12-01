@@ -10,8 +10,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 from datetime import datetime
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QTableWidgetItem
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 
 from qfluentwidgets import FluentIcon as FIF
 
@@ -61,6 +60,95 @@ def format_date_text(ts):
         return ""
 
 
+class FileTableModel(QAbstractTableModel):
+    """文件列表数据模型（QTableView 使用，避免逐行创建 QTableWidgetItem）。"""
+
+    COL_NAME = 0
+    COL_TYPE = 1
+    COL_SIZE = 2
+    COL_DATE = 3
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._items = []
+        # 类型文案只随语言变化（切换语言后重启生效）
+        self._type_texts = (
+            tr("file.type_file", "文件"),
+            tr("file.type_folder", "文件夹"),
+        )
+        self._headers = (
+            tr("file.col_name", "名称"),
+            tr("file.col_type", "类型"),
+            tr("file.col_size", "大小"),
+            tr("file.col_date", "日期"),
+        )
+
+    def set_items(self, items):
+        """整体替换数据（一次性 reset，适合整目录刷新/搜索/排序）。"""
+        self.beginResetModel()
+        self._items = list(items)
+        self.endResetModel()
+
+    def item_at(self, row):
+        """返回指定行的原始文件字典，越界返回 None。"""
+        if 0 <= row < len(self._items):
+            return self._items[row]
+        return None
+
+    def rowCount(self, parent=QModelIndex()):  # noqa: N802 - Qt API
+        return 0 if parent.isValid() else len(self._items)
+
+    def columnCount(self, parent=QModelIndex()):  # noqa: N802 - Qt API
+        return 0 if parent.isValid() else len(self._headers)
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if (
+            orientation == Qt.Orientation.Horizontal
+            and role == Qt.ItemDataRole.DisplayRole
+            and 0 <= section < len(self._headers)
+        ):
+            return self._headers[section]
+        return None
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid():
+            return None
+        item = self.item_at(index.row())
+        if item is None:
+            return None
+
+        column = index.column()
+        if role == Qt.ItemDataRole.DisplayRole:
+            if column == self.COL_NAME:
+                return item.get("FileName", "")
+            if column == self.COL_TYPE:
+                return self._type_texts[1 if _as_int(item.get("Type", 0)) == 1 else 0]
+            if column == self.COL_SIZE:
+                return format_file_size(_as_int(item.get("Size", 0)))
+            if column == self.COL_DATE:
+                ts = (
+                    item.get("UpdateAt", item.get("updateAt", 0))
+                    or item.get("CreateAt", item.get("createAt", 0))
+                    or 0
+                )
+                return format_date_text(ts)
+            return None
+
+        if column == self.COL_NAME:
+            if role == Qt.ItemDataRole.DecorationRole:
+                if _as_int(item.get("Type", 0)) == 1:
+                    return icon(FIF.FOLDER)
+                return _file_icon(item.get("FileName", ""))
+            if role == Qt.ItemDataRole.UserRole:
+                return _as_int(item.get("FileId", 0))
+            if role == Qt.ItemDataRole.UserRole + 1:
+                return _as_int(item.get("Type", 0))
+        return None
+
+    def clear(self):
+        self.set_items([])
+
+
 class FileTableManager:
     """文件列表表格管理器。
 
@@ -76,6 +164,9 @@ class FileTableManager:
     def __init__(self, table, state_label):
         self.table = table
         self.state_label = state_label
+        # 使用 model/view 渲染，避免为每个单元格创建 QTableWidgetItem
+        self.model = FileTableModel(table)
+        table.setModel(self.model)
         # 当前目录完整列表（搜索过滤的基准数据）
         self.current_items = []
         # file_id -> 文件详情 索引（O(1) 查找）
@@ -89,7 +180,7 @@ class FileTableManager:
     # ---- 渲染 ----
 
     def set_items(self, items, update_cache=True):
-        """渲染文件列表（批量操作，避免大量文件时逐行重绘卡死）。
+        """渲染文件列表（一次 model reset，避免逐行创建控件/条目）。
 
         update_cache=False 时不覆盖 current_items/index_by_id，
         用于搜索过滤场景，避免过滤结果覆盖完整列表缓存。
@@ -100,63 +191,29 @@ class FileTableManager:
                 str(item.get("FileId")): item for item in items
             }
 
-        table = self.table
-        table.setUpdatesEnabled(False)
-        table.blockSignals(True)
-        try:
-            count = len(items)
-            table.setRowCount(count)
-
-            folder_icon = icon(FIF.FOLDER)
-            # 类型文案只随语言变化，按批预计算，避免每行重复查表
-            folder_text = tr("file.type_folder", "文件夹")
-            file_text = tr("file.type_file", "文件")
-
-            for row, file_item in enumerate(items):
-                file_name = file_item.get("FileName", "")
-                file_type = _as_int(file_item.get("Type", 0))
-                file_size = _as_int(file_item.get("Size", 0))
-                file_id = _as_int(file_item.get("FileId", 0))
-
-                type_text = folder_text if file_type == 1 else file_text
-                size_text = format_file_size(file_size)
-
-                # 复用已有的 QTableWidgetItem，没有才新建
-                name_item = table.item(row, 0)
-                if name_item is None:
-                    name_item = QTableWidgetItem()
-                    table.setItem(row, 0, name_item)
-                name_item.setText(file_name)
-                name_item.setData(Qt.ItemDataRole.UserRole, file_id)
-                name_item.setData(Qt.ItemDataRole.UserRole + 1, file_type)
-                name_item.setIcon(folder_icon if file_type == 1 else _file_icon(file_name))
-
-                type_item = table.item(row, 1)
-                if type_item is None:
-                    type_item = QTableWidgetItem()
-                    table.setItem(row, 1, type_item)
-                type_item.setText(type_text)
-
-                size_item = table.item(row, 2)
-                if size_item is None:
-                    size_item = QTableWidgetItem()
-                    table.setItem(row, 2, size_item)
-                size_item.setText(size_text)
-
-                # 日期列：优先使用 UpdateAt，回退到 CreateAt
-                update_at = file_item.get("UpdateAt", file_item.get("updateAt", 0))
-                create_at = file_item.get("CreateAt", file_item.get("createAt", 0))
-                ts = update_at or create_at or 0
-                date_item = table.item(row, 3)
-                if date_item is None:
-                    date_item = QTableWidgetItem()
-                    table.setItem(row, 3, date_item)
-                date_item.setText(format_date_text(ts))
-        finally:
-            table.blockSignals(False)
-            table.setUpdatesEnabled(True)
+        self.model.set_items(items)
         # 渲染后让名称列吸收多余宽度（窗口 resize 时也会调用）
         self.stretch_name_column()
+
+    def clear_view(self):
+        """清空显示行，但保留完整列表缓存（加载新目录时使用）。"""
+        self.model.clear()
+
+    def item_at(self, row):
+        """返回当前显示行对应的文件字典。"""
+        return self.model.item_at(row)
+
+    def file_id_at(self, row):
+        item = self.item_at(row)
+        return _as_int(item.get("FileId", 0)) if item else 0
+
+    def file_name_at(self, row):
+        item = self.item_at(row)
+        return item.get("FileName", "") if item else ""
+
+    def file_type_at(self, row):
+        item = self.item_at(row)
+        return _as_int(item.get("Type", 0)) if item else 0
 
     # ---- 排序 ----
 
