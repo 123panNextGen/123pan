@@ -341,10 +341,10 @@ class TransferInterface(QWidget, TransferTableMixin):
     def __add_batch_controls(self, layout, table, task_type):
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
-        bar = QHBoxLayout()
+        action_bar = QHBoxLayout()
         select_all = PushButton(tr("transfer.select_all", "全选"))
         select_all.clicked.connect(table.selectAll)
-        bar.addWidget(select_all)
+        action_bar.addWidget(select_all)
         for action, label in (
             ("pause", tr("transfer.batch_pause", "批量暂停")),
             ("start", tr("transfer.batch_start", "批量开始")),
@@ -358,9 +358,9 @@ class TransferInterface(QWidget, TransferTableMixin):
             button.clicked.connect(
                 lambda _, a=action: self.__apply_batch_action(table, task_type, a)
             )
-            bar.addWidget(button)
-        bar.addStretch()
-        layout.addLayout(bar)
+            action_bar.addWidget(button)
+        action_bar.addStretch()
+        layout.addLayout(action_bar)
 
     def __apply_batch_action(self, table, task_type, action):
         tasks = self.upload_tasks if task_type == "upload" else self.download_tasks
