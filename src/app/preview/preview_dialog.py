@@ -347,8 +347,17 @@ class PreviewDialog(QDialog):
                     thread.finished.connect(
                         lambda *_, t=thread: _release_preview_thread(t)
                     )
-                    self._tmp_dir = None
+                    if thread.isFinished():
+                        _release_preview_thread(thread)
+                    # 临时目录：已由完成回调记录时交给下方统一清理；
+                    # 否则线程取消后会自行清理。
                 else:
+                    # 线程已在等待期间退出：完成回调已断开，这里补做
+                    # 临时目录清理（成功完成时线程不会自行清理）。
+                    if self._tmp_dir is None:
+                        tmp_dir = getattr(thread, "tmp_dir", None)
+                        if tmp_dir:
+                            shutil.rmtree(tmp_dir, ignore_errors=True)
                     thread.deleteLater()
             else:
                 thread.deleteLater()
