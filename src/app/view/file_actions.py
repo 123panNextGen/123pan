@@ -10,7 +10,6 @@ the Free Software Foundation, either version 3 of the License, or
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
 from PySide6.QtCore import QThreadPool
 from PySide6.QtGui import QAction, QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
@@ -267,10 +266,9 @@ class FileActionsMixin:
 
         download_items = []
         for row in selected_rows:
-            name_item = self.fileTable.item(row, 0)
-            file_id = name_item.data(Qt.ItemDataRole.UserRole)
-            file_name = name_item.text()
-            file_type = name_item.data(Qt.ItemDataRole.UserRole + 1)
+            file_id = self._table_mgr.file_id_at(row)
+            file_name = self._table_mgr.file_name_at(row)
+            file_type = self._table_mgr.file_type_at(row)
             file_info = self._findFileById(file_id)
             file_size = int(file_info.get("Size", 0) or 0) if file_info else 0
             download_items.append(
@@ -433,11 +431,10 @@ class FileActionsMixin:
 
     def _getSelectedRows(self):
         """获取所有选中行的行号列表（去重）。"""
-        selected_items = self.fileTable.selectedItems()
-        if not selected_items:
+        selection = self.fileTable.selectionModel()
+        if selection is None:
             return []
-        rows = sorted(set(item.row() for item in selected_items))
-        return rows
+        return sorted({index.row() for index in selection.selectedRows()})
 
     def _deleteFile(self, file_id=None, file_name=None):
         """删除文件（支持批量）"""
@@ -454,9 +451,8 @@ class FileActionsMixin:
             if len(selected_rows) == 1:
                 # 单文件删除走原有路径
                 row = selected_rows[0]
-                name_item = self.fileTable.item(row, 0)
-                file_id = name_item.data(Qt.ItemDataRole.UserRole)
-                file_name = name_item.text()
+                file_id = self._table_mgr.file_id_at(row)
+                file_name = self._table_mgr.file_name_at(row)
             else:
                 # 批量删除
                 self._batchDeleteFiles(selected_rows)
@@ -474,10 +470,9 @@ class FileActionsMixin:
         """批量删除文件。"""
         file_infos = []
         for row in selected_rows:
-            name_item = self.fileTable.item(row, 0)
-            fid = name_item.data(Qt.ItemDataRole.UserRole)
-            fname = name_item.text()
-            file_infos.append((fid, fname))
+            file_infos.append(
+                (self._table_mgr.file_id_at(row), self._table_mgr.file_name_at(row))
+            )
 
         # 在主线程创建信号
         signals = _OpFinishedSignals()
@@ -554,18 +549,17 @@ class FileActionsMixin:
         """重命名文件"""
 
         # 获取选中的文件
-        selected_items = self.fileTable.selectedItems()
-        if not selected_items:
+        selected_rows = self._getSelectedRows()
+        if not selected_rows:
             InfoBar.warning(
                 title=tr("file.msg_rename_error", "重命名错误"), content=tr("file.msg_select_file_rename", "请选择要重命名的文件"), parent=self
             )
             return
 
         # 获取选中行的文件信息
-        row = selected_items[0].row()
-        name_item = self.fileTable.item(row, 0)
-        file_id = name_item.data(Qt.ItemDataRole.UserRole)
-        old_name = name_item.text()
+        row = selected_rows[0]
+        file_id = self._table_mgr.file_id_at(row)
+        old_name = self._table_mgr.file_name_at(row)
 
         # 使用重命名对话框获取新名称
         dialog = InputDialog(tr("file.menu_rename", "重命名"), "请输入新的名称", old_name, self)
@@ -646,8 +640,8 @@ class FileActionsMixin:
     def _copyFile(self):
         """复制选中文件/文件夹到目标目录"""
 
-        selected_items = self.fileTable.selectedItems()
-        if not selected_items:
+        selected_rows = self._getSelectedRows()
+        if not selected_rows:
             InfoBar.warning(
                 title=tr("file.msg_copy_error", "复制错误"),
                 content=tr("file.msg_select_file_move", "请选择要复制的文件或文件夹"),
@@ -657,18 +651,12 @@ class FileActionsMixin:
 
         file_infos = []
         seen = set()
-        for item in selected_items:
-            if item.column() != 0:
-                continue
-            row = item.row()
-            name_item = self.fileTable.item(row, 0)
-            if name_item is None:
-                continue
-            file_id = int(name_item.data(Qt.ItemDataRole.UserRole) or 0)
-            if file_id in seen:
+        for row in selected_rows:
+            file_id = self._table_mgr.file_id_at(row)
+            if not file_id or file_id in seen:
                 continue
             seen.add(file_id)
-            file_infos.append((file_id, name_item.text()))
+            file_infos.append((file_id, self._table_mgr.file_name_at(row)))
 
         if not file_infos:
             return
@@ -733,8 +721,8 @@ class FileActionsMixin:
 
     def _moveFile(self):
         """移动选中文件/文件夹到目标目录"""
-        selected_items = self.fileTable.selectedItems()
-        if not selected_items:
+        selected_rows = self._getSelectedRows()
+        if not selected_rows:
             InfoBar.warning(
                 title=tr("file.msg_move_error", "移动错误"),
                 content=tr("file.msg_select_file_move", "请选择要移动的文件或文件夹"),
@@ -744,18 +732,12 @@ class FileActionsMixin:
 
         file_infos = []
         seen = set()
-        for item in selected_items:
-            if item.column() != 0:
-                continue
-            row = item.row()
-            name_item = self.fileTable.item(row, 0)
-            if name_item is None:
-                continue
-            file_id = int(name_item.data(Qt.ItemDataRole.UserRole) or 0)
-            if file_id in seen:
+        for row in selected_rows:
+            file_id = self._table_mgr.file_id_at(row)
+            if not file_id or file_id in seen:
                 continue
             seen.add(file_id)
-            file_infos.append((file_id, name_item.text()))
+            file_infos.append((file_id, self._table_mgr.file_name_at(row)))
 
         if not file_infos:
             return
@@ -868,15 +850,14 @@ class FileActionsMixin:
 
     def _copyDownloadLink(self):
         """复制文件下载链接到剪贴板"""
-        selected_items = self.fileTable.selectedItems()
-        if not selected_items:
+        selected_rows = self._getSelectedRows()
+        if not selected_rows:
             InfoBar.warning(title=tr("file.msg_copy_link_failed", "复制链接失败"), content=tr("file.msg_select_one_file", "请选择一个文件"), parent=self)
             return
 
-        row = selected_items[0].row()
-        name_item = self.fileTable.item(row, 0)
-        file_id = name_item.data(Qt.ItemDataRole.UserRole)
-        file_name = name_item.text()
+        row = selected_rows[0]
+        file_id = self._table_mgr.file_id_at(row)
+        file_name = self._table_mgr.file_name_at(row)
         logger.info("获取下载链接: name=%s, id=%s", file_name, file_id)
 
         file_detail = self._findFileById(file_id)
@@ -915,17 +896,16 @@ class FileActionsMixin:
 
     def _shareFile(self):
         """为选中文件/文件夹生成分享链接并复制到剪贴板（可选设置密码）。"""
-        selected_items = self.fileTable.selectedItems()
-        if not selected_items:
+        selected_rows = self._getSelectedRows()
+        if not selected_rows:
             InfoBar.warning(
                 title=tr("file.msg_share_failed", "分享失败"), content=tr("file.msg_select_file_share", "请选择一个文件或文件夹"), parent=self
             )
             return
 
-        row = selected_items[0].row()
-        name_item = self.fileTable.item(row, 0)
-        file_id = name_item.data(Qt.ItemDataRole.UserRole)
-        file_name = name_item.text()
+        row = selected_rows[0]
+        file_id = self._table_mgr.file_id_at(row)
+        file_name = self._table_mgr.file_name_at(row)
         logger.info("生成分享链接: name=%s, id=%s", file_name, file_id)
 
         pwd, ok = QInputDialog.getText(
@@ -992,11 +972,8 @@ class FileActionsMixin:
 
         file_infos = []
         for row in selected_rows:
-            name_item = self.fileTable.item(row, 0)
-            if name_item is None:
-                continue
-            file_id = name_item.data(Qt.ItemDataRole.UserRole)
-            file_name = name_item.text()
+            file_id = self._table_mgr.file_id_at(row)
+            file_name = self._table_mgr.file_name_at(row)
             file_detail = self._findFileById(file_id)
             if not file_detail:
                 continue
@@ -1037,19 +1014,15 @@ class FileActionsMixin:
         支持图片、视频、音频、文本等格式。
         不支持预览的格式将弹出提示。
         """
-        selected_items = self.fileTable.selectedItems()
-        if not selected_items:
+        selected_rows = self._getSelectedRows()
+        if not selected_rows:
             InfoBar.warning(
                 title=tr("file.msg_preview_failed", "预览失败"), content=tr("file.msg_select_one_file", "请选择一个文件"), parent=self
             )
             return
 
-        row = selected_items[0].row()
-        name_item = self.fileTable.item(row, 0)
-        if name_item is None:
-            return
-
-        file_type = name_item.data(Qt.ItemDataRole.UserRole + 1)
+        row = selected_rows[0]
+        file_type = self._table_mgr.file_type_at(row)
         if file_type == 1:
             InfoBar.warning(
                 title="预览失败",
@@ -1058,8 +1031,8 @@ class FileActionsMixin:
             )
             return
 
-        file_id = name_item.data(Qt.ItemDataRole.UserRole)
-        file_name = name_item.text()
+        file_id = self._table_mgr.file_id_at(row)
+        file_name = self._table_mgr.file_name_at(row)
         logger.info("预览文件: name=%s, id=%s", file_name, file_id)
 
         # 查找文件详情（从缓存的文件列表中查找，而非 pan.list）

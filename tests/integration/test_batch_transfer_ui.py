@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from qfluentwidgets import PushButton
 
 from src.app.common.i18n import tr
+from src.app.common.transfer_store import STATUS_PAUSED
 from src.app.view.transfer_interface import TransferInterface
 
 
@@ -45,7 +46,7 @@ def test_batch_selection_and_queue(tmp_db, tmp_path, kind):
         QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
     pause.click()
     assert queue == [untouched]
-    assert first.status == last.status == tr("transfer.status_paused", "已暂停")
+    assert first.status == last.status == STATUS_PAUSED
     start.click()
     assert queue == [untouched, first, last]
     delete.click()

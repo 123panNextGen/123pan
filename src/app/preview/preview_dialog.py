@@ -11,6 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal, QTimer
@@ -35,6 +36,19 @@ from ..common.utils import safe_filename
 
 logger = get_logger(__name__)
 
+# 已请求取消但尚未退出的预览下载线程：保留引用直到线程真正结束，
+# 避免对话框销毁后 QThread 仍运行被 GC 回收。
+_retiring_preview_threads = set()
+
+
+def _release_preview_thread(thread):
+    """等待线程退出后释放引用，避免阻塞 UI 线程。"""
+    try:
+        thread.wait(3000)
+    finally:
+        _retiring_preview_threads.discard(thread)
+        thread.deleteLater()
+
 
 class _DownloadPreviewThread(QThread):
     """后台线程：下载文件到临时目录。"""
@@ -47,9 +61,25 @@ class _DownloadPreviewThread(QThread):
         super().__init__()
         self.pan = pan
         self.file_info = file_info
+        self._cancel_event = threading.Event()
+        # 对话框已关闭：下载完成后不再保留任何临时文件
+        self._discard_result = False
+        # 临时目录（供调用方在取消/关闭时清理）
+        self.tmp_dir = None
+
+    def cancel(self):
+        """请求取消下载；下载循环会在分片/数据块边界退出。"""
+        self._discard_result = True
+        self._cancel_event.set()
 
     def run(self):
+        tmp_dir = None
+        completed_ok = False
         try:
+            if self._cancel_event.is_set():
+                self.finished.emit("", "已取消")
+                return
+
             file_name = self.file_info.get("FileName", "unknown")
             self.status.emit("正在获取下载链接...")
 
@@ -65,6 +95,7 @@ class _DownloadPreviewThread(QThread):
 
             # 2. 下载到临时文件
             tmp_dir = tempfile.mkdtemp(prefix="123pan_preview_")
+            self.tmp_dir = tmp_dir
             # 清洗服务端文件名，防止 "../" 越出临时目录
             tmp_path = Path(tmp_dir) / safe_filename(file_name)
 
@@ -76,14 +107,21 @@ class _DownloadPreviewThread(QThread):
                     tmp_path,
                     file_size,
                     progress_callback=self._on_progress,
+                    cancel_event=self._cancel_event,
                 )
             else:
                 # 未知大小的简单下载
                 self.pan.download_file(
-                    download_url, tmp_path, file_size
+                    download_url, tmp_path, file_size,
+                    cancel_event=self._cancel_event,
                 )
 
+            if self._discard_result or self._cancel_event.is_set():
+                self.finished.emit("", "已取消")
+                return
+
             if tmp_path.exists() and tmp_path.stat().st_size > 0:
+                completed_ok = True
                 self.progress.emit(100)
                 self.finished.emit(str(tmp_path), "")
             else:
@@ -91,7 +129,16 @@ class _DownloadPreviewThread(QThread):
 
         except Exception as e:
             logger.error("预览下载失败: %s", e)
-            self.finished.emit("", str(e))
+            if self._cancel_event.is_set():
+                self.finished.emit("", "已取消")
+            else:
+                self.finished.emit("", str(e))
+        finally:
+            # 取消/异常/空文件时由线程自行清理临时目录；
+            # 正常完成时交给对话框（预览组件仍在使用临时文件）。
+            if tmp_dir is not None and not completed_ok:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+                self.tmp_dir = None
 
     def _on_progress(self, downloaded, total):
         if total > 0:
@@ -207,6 +254,8 @@ class PreviewDialog(QDialog):
 
     def _on_download_finished(self, local_path, error):
         """下载完成回调。"""
+        if error == "已取消":
+            return
         if error:
             self._status_label.setText(f"下载失败: {error}")
             self._status_label.setStyleSheet("color: #e74c3c;")
@@ -278,10 +327,45 @@ class PreviewDialog(QDialog):
 
     def _cleanup(self):
         """清理预览资源。"""
-        # 停止下载线程
-        if self._download_thread and self._download_thread.isRunning():
-            self._download_thread.terminate()
-            self._download_thread.wait(2000)
+        # 停止下载线程：先断开界面回调，再请求取消。
+        # 不使用 terminate()，避免线程在 socket/文件写入中途被强杀。
+        thread = self._download_thread
+        self._download_thread = None
+        if thread is not None:
+            for signal_name in ("progress", "status", "finished"):
+                try:
+                    getattr(thread, signal_name).disconnect()
+                except (TypeError, RuntimeError):
+                    pass
+
+            if thread.isRunning():
+                thread.cancel()
+                if not thread.wait(1500):
+                    # 网络请求可能仍在超时等待中：保留引用直到线程结束，
+                    # 临时目录由线程自身在取消后清理。
+                    _retiring_preview_threads.add(thread)
+                    thread.finished.connect(
+                        lambda *_, t=thread: _release_preview_thread(t)
+                    )
+                    if thread.isFinished():
+                        _release_preview_thread(thread)
+                    # 临时目录：已由完成回调记录时交给下方统一清理；
+                    # 否则线程取消后会自行清理。
+                else:
+                    # 线程已在等待期间退出：完成回调已断开，这里补做
+                    # 临时目录清理（成功完成时线程不会自行清理）。
+                    if self._tmp_dir is None:
+                        tmp_dir = getattr(thread, "tmp_dir", None)
+                        if tmp_dir:
+                            shutil.rmtree(tmp_dir, ignore_errors=True)
+                    thread.deleteLater()
+            else:
+                thread.deleteLater()
+                # 下载已完成但完成回调尚未执行：由对话框补做临时目录清理
+                if self._tmp_dir is None:
+                    tmp_dir = getattr(thread, "tmp_dir", None)
+                    if tmp_dir:
+                        shutil.rmtree(tmp_dir, ignore_errors=True)
 
         # 清理预览组件
         if self._preview_widget:

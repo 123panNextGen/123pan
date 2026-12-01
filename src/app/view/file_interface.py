@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import FluentIcon as FIF
 from qfluentwidgets import (
     BreadcrumbBar,
-    TableWidget,
+    TableView,
     TreeWidget,
     PushButton,
     InfoBar,
@@ -218,10 +218,8 @@ class FileInterface(FileActionsMixin, QWidget):
         self.listStateLabel.setStyleSheet("color: gray; font-size: 14px;")
         self.listStateLabel.hide()
 
-        self.fileTable = TableWidget(self.listFrame)
+        self.fileTable = TableView(self.listFrame)
         self.fileTable.setAlternatingRowColors(True)
-        self.fileTable.setColumnCount(4)
-        self.fileTable.setHorizontalHeaderLabels([tr("file.col_name", "名称"), tr("file.col_type", "类型"), tr("file.col_size", "大小"), tr("file.col_date", "日期")])
         self.fileTable.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
@@ -232,24 +230,23 @@ class FileInterface(FileActionsMixin, QWidget):
             vertical_header.hide()
         self.fileTable.setBorderRadius(8)
         self.fileTable.setBorderVisible(True)
+        # 先创建 model，再配置表头列宽（setModel 会重置表头）
+        self._table_mgr = FileTableManager(self.fileTable, self.listStateLabel)
         header = self.fileTable.horizontalHeader()
         if header is not None:
-            # 名称列允许用户手动调整宽度（默认 320px），其余列按内容自适应；
-            # 长文件名被截断时可拖动列宽查看完整名称。
-            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-            header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-            header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-            header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-            header.resizeSection(0, 320)
+            # 所有列使用固定初始宽度 + Interactive，避免 ResizeToContents
+            # 在文件较多时反复扫描内容、拖慢渲染；名称列吸收剩余宽度。
+            for column, width in ((0, 320), (1, 90), (2, 110), (3, 150)):
+                header.setSectionResizeMode(
+                    column, QHeaderView.ResizeMode.Interactive
+                )
+                header.resizeSection(column, width)
             header.setMinimumSectionSize(60)
             # 启用列头点击排序
             header.setSectionsClickable(True)
             header.setSortIndicatorShown(True)
             header.sortIndicatorChanged.connect(self.__onHeaderSortIndicatorChanged)
         self.listLayout.addWidget(self.fileTable)
-
-        # 表格管理器（渲染/排序/过滤/空状态）
-        self._table_mgr = FileTableManager(self.fileTable, self.listStateLabel)
 
         self.contentLayout.addWidget(self.treeFrame, 2)
         self.contentLayout.addWidget(self.listFrame, 5)
@@ -293,15 +290,15 @@ class FileInterface(FileActionsMixin, QWidget):
         QShortcut(
             QKeySequence(Qt.Key.Key_Return),
             self,
-            lambda: self.__onTableItemDoubleClicked(self.fileTable.currentItem())
-            if self.fileTable.currentItem() else None,
+            lambda: self.__onTableItemDoubleClicked(self.fileTable.currentIndex())
+            if self.fileTable.currentIndex().isValid() else None,
         )
 
     def __connectSignalToSlot(self):
         self.backButton.clicked.connect(self.__goParentDir)
         self.folderTree.itemClicked.connect(self.__onTreeItemClicked)
         self.folderTree.itemExpanded.connect(self.__onTreeItemExpanded)
-        self.fileTable.itemDoubleClicked.connect(self.__onTableItemDoubleClicked)
+        self.fileTable.doubleClicked.connect(self.__onTableItemDoubleClicked)
         self.breadcrumbBar.currentItemChanged.connect(self.__onBreadcrumbItemChanged)
         self.newFolderButton.clicked.connect(self._createNewFolder)
         self.uploadButton.clicked.connect(self._showUploadMenu)
@@ -390,17 +387,15 @@ class FileInterface(FileActionsMixin, QWidget):
         if current_item:
             self.folderTree.setCurrentItem(current_item)
 
-    def __onTableItemDoubleClicked(self, item):
-        row = item.row()
-        name_item = self.fileTable.item(row, 0)
-        if name_item is None:
+    def __onTableItemDoubleClicked(self, index):
+        if index is None or not index.isValid():
             return
-
-        item_type = name_item.data(Qt.ItemDataRole.UserRole + 1)
+        row = index.row()
+        item_type = self._table_mgr.file_type_at(row)
         if item_type == 1:
             # 文件夹：进入目录
-            file_id = int(name_item.data(Qt.ItemDataRole.UserRole))
-            name = name_item.text()
+            file_id = self._table_mgr.file_id_at(row)
+            name = self._table_mgr.file_name_at(row)
 
             self.current_dir_id = file_id
             self.path_stack.append((file_id, name))
@@ -423,7 +418,7 @@ class FileInterface(FileActionsMixin, QWidget):
 
         logger.debug("加载文件列表: dir_id=%s, force=%s", self.current_dir_id, force_refresh)
         self._loading = True
-        self.fileTable.setRowCount(0)
+        self._table_mgr.clear_view()
         self.__updateListState(0)
 
         signals = _LoadListSignals()

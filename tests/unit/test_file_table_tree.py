@@ -14,9 +14,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from types import SimpleNamespace
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel, QTreeWidget
 
-from qfluentwidgets import FluentIcon as FIF, TableWidget
+from qfluentwidgets import FluentIcon as FIF, TableView
 
 from src.app.view.file_table import FileTableManager, format_date_text
 from src.app.view.file_tree import FileTreeManager
@@ -42,35 +43,45 @@ def _sample_items():
     ]
 
 
+def _make_table():
+    table = TableView()
+    mgr = FileTableManager(table, QLabel())
+    return table, mgr
+
+
+def _cell_text(table, row, column):
+    return table.model().index(row, column).data(Qt.ItemDataRole.DisplayRole)
+
+
+def _cell_icon(table, row, column):
+    return table.model().index(row, column).data(Qt.ItemDataRole.DecorationRole)
+
+
 class TestFileTableManager:
     def test_render_rows(self, qapp):
-        table = TableWidget()
-        table.setColumnCount(4)
-        mgr = FileTableManager(table, QLabel())
+        table, mgr = _make_table()
         mgr.set_items(_sample_items())
-        assert table.rowCount() == 3
+        assert table.model().rowCount() == 3
         # 原序渲染：不排序
-        assert table.item(0, 0).text() == "bbb.txt"
+        assert _cell_text(table, 0, 0) == "bbb.txt"
         # 数据缓存与索引
         assert len(mgr.current_items) == 3
         assert mgr.find_by_id(2)["FileName"] == "文件夹A"
         assert mgr.find_by_id(999) is None
 
     def test_name_has_no_tooltip(self, qapp):
-        """名称单元格不再设置悬停提示（文件名已完整显示，提示属于冗余信息）。"""
-        table = TableWidget()
-        table.setColumnCount(4)
-        mgr = FileTableManager(table, QLabel())
+        """模型不提供 ToolTipRole，避免冗余提示。"""
+        table, mgr = _make_table()
         long_name = "这是一个非常长的文件名用来测试悬停提示功能是否正常工作" * 3
         mgr.set_items([{"FileId": 1, "FileName": long_name, "Type": 0,
                         "Size": 100, "UpdateAt": 1700000000}])
-        item = table.item(0, 0)
-        assert item.toolTip() in ("", None)
+        tooltip = table.model().index(0, 0).data(
+            Qt.ItemDataRole.ToolTipRole
+        )
+        assert tooltip in ("", None)
 
     def test_file_icons_follow_extension(self, qapp):
-        table = TableWidget()
-        table.setColumnCount(4)
-        mgr = FileTableManager(table, QLabel())
+        table, mgr = _make_table()
         mgr.set_items([
             {"FileId": 1, "FileName": "photo.PNG", "Type": 0},
             {"FileId": 2, "FileName": "source.py", "Type": 0},
@@ -79,11 +90,11 @@ class TestFileTableManager:
             {"FileId": 5, "FileName": "folder.mp3", "Type": 1},
         ])
 
-        assert table.item(0, 0).icon().cacheKey() == icon(FIF.PHOTO).cacheKey()
-        assert table.item(1, 0).icon().cacheKey() == icon(FIF.CODE).cacheKey()
-        assert table.item(2, 0).icon().cacheKey() == icon(FIF.ZIP_FOLDER).cacheKey()
-        assert table.item(3, 0).icon().cacheKey() == icon(FIF.DOCUMENT).cacheKey()
-        assert table.item(4, 0).icon().cacheKey() == icon(FIF.FOLDER).cacheKey()
+        assert _cell_icon(table, 0, 0).cacheKey() == icon(FIF.PHOTO).cacheKey()
+        assert _cell_icon(table, 1, 0).cacheKey() == icon(FIF.CODE).cacheKey()
+        assert _cell_icon(table, 2, 0).cacheKey() == icon(FIF.ZIP_FOLDER).cacheKey()
+        assert _cell_icon(table, 3, 0).cacheKey() == icon(FIF.DOCUMENT).cacheKey()
+        assert _cell_icon(table, 4, 0).cacheKey() == icon(FIF.FOLDER).cacheKey()
 
     def test_name_column_interactive(self, qapp):
         """文件表格名称列允许用户手动调整宽度。"""
@@ -98,6 +109,20 @@ class TestFileTableManager:
         )
         # 默认宽度为 320
         assert header.sectionSize(0) == 320
+        panel.deleteLater()
+
+    def test_selected_rows_map_to_model_items(self, qapp):
+        """文件操作通过选中行读取 model 数据，不能再依赖 QTableWidgetItem。"""
+        from src.app.view.file_interface import FileInterface
+
+        panel = FileInterface()
+        panel._table_mgr.set_items(_sample_items())
+        panel.fileTable.selectRow(2)
+
+        assert panel._getSelectedRows() == [2]
+        assert panel._table_mgr.file_id_at(2) == 3
+        assert panel._table_mgr.file_name_at(2) == "aaa.jpg"
+        assert panel._table_mgr.file_type_at(2) == 0
         panel.deleteLater()
 
     def test_drag_drop_handlers_not_shadowed_by_qwidget(self, qapp):
@@ -194,34 +219,28 @@ class TestFileTableManager:
 
     def test_malformed_items_do_not_break_rendering(self, qapp):
         """服务端字段缺失/非法时不应导致整个文件列表渲染失败。"""
-        table = TableWidget()
-        table.setColumnCount(4)
-        mgr = FileTableManager(table, QLabel())
+        table, mgr = _make_table()
         items = [
             {"FileId": None, "FileName": "bad.txt", "Type": None,
              "Size": "not-a-number"},
             {"FileId": "2", "FileName": "ok.txt", "Type": "0", "Size": "1024"},
         ]
         mgr.set_items(mgr.sort(items))
-        assert table.rowCount() == 2
-        assert table.item(0, 2).text() == "0 B"
-        assert table.item(1, 2).text() == "1.0 KB"
+        assert table.model().rowCount() == 2
+        assert _cell_text(table, 0, 2) == "0 B"
+        assert _cell_text(table, 1, 2) == "1.0 KB"
 
     def test_sort_folders_first(self, qapp):
-        table = TableWidget()
-        table.setColumnCount(4)
-        mgr = FileTableManager(table, QLabel())
+        table, mgr = _make_table()
         mgr.sort_mode = FileTableManager.SORT_NAME
         mgr.sort_ascending = True
         mgr.set_items(mgr.sort(_sample_items()))
-        assert table.item(0, 0).text() == "文件夹A"
-        assert table.item(1, 0).text() == "aaa.jpg"
-        assert table.item(2, 0).text() == "bbb.txt"
+        assert _cell_text(table, 0, 0) == "文件夹A"
+        assert _cell_text(table, 1, 0) == "aaa.jpg"
+        assert _cell_text(table, 2, 0) == "bbb.txt"
 
     def test_sort_by_size(self, qapp):
-        table = TableWidget()
-        table.setColumnCount(4)
-        mgr = FileTableManager(table, QLabel())
+        table, mgr = _make_table()
         mgr.sort_mode = FileTableManager.SORT_SIZE
         mgr.sort_ascending = False
         sorted_items = mgr.sort(_sample_items())
@@ -230,24 +249,21 @@ class TestFileTableManager:
         assert sorted_items[2]["FileName"] == "aaa.jpg"
 
     def test_search_filter(self, qapp):
-        table = TableWidget()
-        table.setColumnCount(4)
-        mgr = FileTableManager(table, QLabel())
+        table, mgr = _make_table()
         mgr.set_items(_sample_items())
         mgr.search_text = "aaa"
         mgr.apply_search(False)
-        assert table.rowCount() == 1
-        assert table.item(0, 0).text() == "aaa.jpg"
+        assert table.model().rowCount() == 1
+        assert _cell_text(table, 0, 0) == "aaa.jpg"
         # 清空搜索恢复完整列表
         mgr.search_text = ""
         mgr.apply_search(False)
-        assert table.rowCount() == 3
+        assert table.model().rowCount() == 3
         # 过滤不覆盖完整缓存
         assert len(mgr.current_items) == 3
 
     def test_empty_state(self, qapp):
-        table = TableWidget()
-        table.setColumnCount(4)
+        table = TableView()
         label = QLabel()
         mgr = FileTableManager(table, label)
         mgr.set_items([])

@@ -279,6 +279,28 @@ class MainWindow(FluentWindow):
         ConfigManager.set_current_account("")
         logger.info("登录配置已清除")
 
+    def _release_old_pan(self, old_pan):
+        """切换/退出账号时释放旧 Pan123 会话。
+
+        先取消旧账号的传输任务（旧任务的 file_id/断点对新账号无效），
+        再关闭 requests 连接池。关闭失败不应影响登录流程。
+        """
+        if old_pan is None:
+            return
+        transfer = self._lazy_built.get("TransferInterface")
+        if transfer is not None:
+            try:
+                transfer.reset_for_account()
+            except Exception as e:
+                logger.error("清理旧账号传输状态失败: %s", e)
+        try:
+            close = getattr(old_pan, "close", None)
+            if callable(close):
+                close()
+            logger.info("旧账号会话已释放")
+        except Exception as e:
+            logger.warning("释放旧账号会话失败: %s", e)
+
     def set_window_opacity(self, opacity_pct):
         """设置窗口透明度。
 
@@ -316,6 +338,9 @@ class MainWindow(FluentWindow):
             logger.debug("确认退出登录")
             self._logged_in = False
             self._sync_manager.clear_pan()
+            old_pan = self.pan
+            self.pan = None
+            self._release_old_pan(old_pan)
             self.clear_login_config()
             dlg = LoginDialog(self)
             if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -341,7 +366,9 @@ class MainWindow(FluentWindow):
         logger.info("用户请求切换账号")
         dlg = LoginDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
+            old_pan = self.pan
             self._sync_manager.clear_pan()
+            self._release_old_pan(old_pan)
             self.pan = dlg.get_pan()
             logger.info(
                 "切换账号成功: %s",

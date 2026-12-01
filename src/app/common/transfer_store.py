@@ -24,6 +24,11 @@ STATUS_PAUSED = "paused"
 STATUS_COMPLETED = "completed"
 STATUS_FAILED = "failed"
 STATUS_CANCELLED = "cancelled"
+# 带方向/阶段的展示状态（任务对象使用，避免用翻译后的字符串做状态判断）
+STATUS_UPLOADING = "uploading"
+STATUS_DOWNLOADING = "downloading"
+STATUS_RESUMING = "resuming"
+STATUS_VALIDATING = "validating"
 
 # 历史记录可展示的状态
 HISTORY_STATUSES = (STATUS_COMPLETED, STATUS_FAILED, STATUS_CANCELLED)
