@@ -121,6 +121,31 @@ class TransferInterface(QWidget, TransferTableMixin):
         self._apply_proxy_settings()
         self._apply_speed_settings()
 
+    def reset_for_account(self):
+        """切换/退出账号时清理旧账号的传输状态。
+
+        旧账号的活动任务和断点信息不能用于新账号，必须取消线程并清空，
+        否则旧任务会在新账号下继续执行或恢复。历史记录保留。
+        """
+        self.shutdown()
+        self._pending_upload_queue.clear()
+        self._pending_download_queue.clear()
+        self.upload_tasks.clear()
+        self.download_tasks.clear()
+        self._active_upload_count = 0
+        self._active_download_count = 0
+        self.pan = None
+        self._speed_timer.stop()
+        try:
+            self._store.clear_active_tasks()
+        except Exception as e:
+            logger.error("清理旧账号传输任务失败: %s", e)
+        self.uploadTable.setRowCount(0)
+        self.downloadTable.setRowCount(0)
+        self.uploadEmptyLabel.setVisible(True)
+        self.downloadEmptyLabel.setVisible(True)
+        logger.info("已清理旧账号的传输任务")
+
     def update_concurrent_limits(self, max_uploads=None, max_downloads=None):
         """动态更新并发传输上限（由设置页面触发）。"""
         if max_uploads is not None:
