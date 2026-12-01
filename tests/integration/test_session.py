@@ -9,7 +9,6 @@ the Free Software Foundation, either version 3 of the License, or
 """
 
 import io
-import json
 
 import requests
 import responses
@@ -324,40 +323,19 @@ class TestNetSessionHttp:
         assert result.data == "https://resolved.example.com/file"
 
     @responses.activate
-    def test_check_download_traffic(self):
+    def test_get_file_link_keeps_traffic_limit_code(self):
+        """流量限制且无法绕过时保留 5113/5114，供界面提示公告。"""
         responses.post(
-            "https://www.123pan.cn/b/api/file/download/traffic/check",
-            json={
-                "code": 0,
-                "data": {
-                    "originalRemainTraffic": 5 * 1024**3,
-                    "originalFileSize": 1024**3,
-                    "clientFileSize": 512 * 1024**2,
-                    "isTrafficExceeded": False,
-                    "isBlocked": False,
-                },
-            },
+            "https://www.123pan.cn/a/api/file/download_info",
+            json={"code": 5113, "message": "下载流量不足", "data": {}},
             status=200,
         )
         session = NetSession()
-        result = session.check_download_traffic([42, 43])
-
-        assert result.code == 0
-        assert result.data["originalRemainTraffic"] == 5 * 1024**3
-        assert json.loads(responses.calls[0].request.body) == {"fids": [42, 43]}
-
-    @responses.activate
-    def test_check_download_traffic_api_error(self):
-        responses.post(
-            "https://www.123pan.cn/b/api/file/download/traffic/check",
-            json={"code": 401, "message": "cookie token is empty"},
-            status=200,
-        )
-        session = NetSession()
-        result = session.check_download_traffic([42])
-
-        assert result.code == 401
-        assert result.msg == "cookie token is empty"
+        file_info = {"FileId": 42, "fileName": "doc.pdf", "Type": 0, "Size": 1024,
+                     "Etag": "abc", "S3KeyFlag": ""}
+        result = session.get_file_link(file_info)
+        assert result.code == 5113
+        assert result.msg == "下载流量不足"
 
     @responses.activate
     def test_get_file_link_network_error(self):
