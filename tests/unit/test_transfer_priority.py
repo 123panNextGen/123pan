@@ -15,7 +15,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
-from src.app.common.i18n import tr
 from src.app.tasks.transfer_tasks import TransferTask, UploadTask
 from src.app.view.transfer_interface import TransferInterface
 
@@ -93,7 +92,9 @@ class TestStartNextPending:
     def test_queued_status_set_to_waiting(self, tmp_db):
         ti = TransferInterface()
         task = UploadTask("a.txt", 1, "/tmp/a", 0)
-        task.status = tr("transfer.status_queued", "排队中")
+        from src.app.common.transfer_store import STATUS_QUEUED
+
+        task.status = STATUS_QUEUED
         ti._pending_upload_queue = [task]
         ti._active_upload_count = 0
 
@@ -104,7 +105,9 @@ class TestStartNextPending:
         ):
             ti._TransferInterface__start_next_pending_upload()
 
-        assert task.status == tr("transfer.status_waiting", "等待中")
+        from src.app.common.transfer_store import STATUS_WAITING
+
+        assert task.status == STATUS_WAITING
         mock_start.assert_called_once_with(task)
 
     def test_upload_fills_all_available_slots(self, tmp_db):

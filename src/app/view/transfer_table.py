@@ -15,7 +15,46 @@ from qfluentwidgets import FluentIcon as FIF
 from qfluentwidgets import ProgressBar, PushButton
 
 from ..common.i18n import tr
+from ..common.transfer_store import (
+    STATUS_CANCELLED,
+    STATUS_COMPLETED,
+    STATUS_DOWNLOADING,
+    STATUS_FAILED,
+    STATUS_PAUSED,
+    STATUS_QUEUED,
+    STATUS_RESUMING,
+    STATUS_UPLOADING,
+    STATUS_VALIDATING,
+    STATUS_WAITING,
+)
 from ..common.utils import format_file_size, format_speed
+
+# 任务状态码 -> 展示文案（状态码稳定，不随语言切换变化）
+_STATUS_TEXT = {
+    STATUS_WAITING: ("transfer.status_waiting", "等待中"),
+    STATUS_QUEUED: ("transfer.status_queued", "排队中"),
+    STATUS_PAUSED: ("transfer.status_paused", "已暂停"),
+    STATUS_UPLOADING: ("transfer.status_uploading", "上传中"),
+    STATUS_DOWNLOADING: ("transfer.status_downloading", "下载中"),
+    STATUS_RESUMING: ("transfer.status_resuming", "续传中"),
+    STATUS_COMPLETED: ("transfer.status_completed", "已完成"),
+    STATUS_FAILED: ("transfer.status_failed", "失败"),
+    STATUS_CANCELLED: ("transfer.status_cancelled", "已取消"),
+}
+
+
+def transfer_status_text(status, validation_percent=0):
+    """把任务状态码转换为界面文案。
+
+    历史记录中可能保存了旧版本的中文状态字符串，未知值原样返回，
+    保证旧数据仍可显示。
+    """
+    if status == STATUS_VALIDATING:
+        return tr("transfer.status_validating", "校验中") + f" {validation_percent}%"
+    entry = _STATUS_TEXT.get(status)
+    if entry is None:
+        return str(status)
+    return tr(*entry)
 
 
 class TransferTableMixin:
@@ -119,11 +158,14 @@ class TransferTableMixin:
             percent_item.setText(f"{task.progress}%")
 
         # ---- 状态 ----
+        status_text = transfer_status_text(
+            task.status, getattr(task, "validation_percent", 0)
+        )
         if not status_item:
-            status_item = QTableWidgetItem(task.status)
+            status_item = QTableWidgetItem(status_text)
             table.setItem(row, 6, status_item)
         else:
-            status_item.setText(task.status)
+            status_item.setText(status_text)
 
         # ---- 操作按钮（状态变化时重建，按钮集合随状态变化） ----
         old_action = table.cellWidget(row, 7)
@@ -140,8 +182,7 @@ class TransferTableMixin:
 
             # 暂停/恢复按钮
             if task.status in (
-                tr("transfer.status_uploading", "上传中"),
-                tr("transfer.status_downloading", "下载中"),
+                STATUS_UPLOADING, STATUS_DOWNLOADING, STATUS_RESUMING,
             ):
                 pause_btn = PushButton(
                     FIF.PAUSE.icon(), tr("transfer.btn_pause", "暂停"), table
@@ -151,7 +192,7 @@ class TransferTableMixin:
                     lambda _, t=task, tt=task_type: self._pause_task(t, tt)
                 )
                 action_layout.addWidget(pause_btn)
-            elif task.status == tr("transfer.status_paused", "已暂停"):
+            elif task.status == STATUS_PAUSED:
                 resume_btn = PushButton(
                     FIF.PLAY.icon(), tr("transfer.btn_resume", "继续"), table
                 )
@@ -160,7 +201,7 @@ class TransferTableMixin:
                     lambda _, t=task, tt=task_type: self._resume_task(t, tt)
                 )
                 action_layout.addWidget(resume_btn)
-            elif task.status == tr("transfer.status_failed", "失败"):
+            elif task.status == STATUS_FAILED:
                 # 失败任务支持重试（上传/下载均走断点续传）
                 retry_btn = PushButton(
                     FIF.SYNC.icon(), tr("transfer.btn_retry", "重试"), table

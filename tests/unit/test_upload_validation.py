@@ -185,6 +185,12 @@ class TestUploadThreadValidationStatus:
         thread.run()
 
         assert received_parent_ids == [task.target_dir_id]
-        assert any(s.startswith(tr("transfer.status_validating", "校验中")) for s in statuses)
-        assert any(s == tr("transfer.status_uploading", "上传中") for s in statuses)
-        assert any(s == tr("transfer.status_completed", "已完成") for s in statuses)
+        from src.app.common.transfer_store import (
+            STATUS_COMPLETED,
+            STATUS_UPLOADING,
+            STATUS_VALIDATING,
+        )
+
+        assert any(s == STATUS_VALIDATING for s in statuses)
+        assert any(s == STATUS_UPLOADING for s in statuses)
+        assert any(s == STATUS_COMPLETED for s in statuses)

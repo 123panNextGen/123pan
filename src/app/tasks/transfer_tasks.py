@@ -18,8 +18,18 @@ from PySide6.QtCore import QThread, Signal
 
 from ..common.config import ConfigManager
 from ..common.log import get_logger
-from ..common.i18n import tr
-from ..common.transfer_store import TransferStore
+from ..common.transfer_store import (
+    STATUS_CANCELLED,
+    STATUS_COMPLETED,
+    STATUS_DOWNLOADING,
+    STATUS_FAILED,
+    STATUS_PAUSED,
+    STATUS_RESUMING,
+    STATUS_UPLOADING,
+    STATUS_VALIDATING,
+    STATUS_WAITING,
+    TransferStore,
+)
 
 logger = get_logger(__name__)
 
@@ -59,12 +69,14 @@ class TransferTask:
         self.file_size = file_size
         self.progress = 0
         self.speed = 0.0  # 实时速度（B/s），传输中更新
-        self.status = tr("transfer.status_waiting", "等待中")
+        self.status = STATUS_WAITING
         self.priority = priority
         # 持久化任务 ID（由 TransferStore 分配），用于历史记录与断点续传
         self.task_id = None
         # 是否已记录历史（防止重复记录）
         self.history_recorded = False
+        # 校验进度（仅上传校验阶段使用）
+        self.validation_percent = 0
 
 
 class UploadTask(TransferTask):
@@ -130,12 +142,12 @@ class UploadThread(QThread):
         """暂停传输"""
         self._pause_event.clear()
         self.task.speed = 0.0
-        self.status_updated.emit(tr("transfer.status_paused", "已暂停"))
+        self.status_updated.emit(STATUS_PAUSED)
 
     def resume(self):
         """恢复传输"""
         self._pause_event.set()
-        self.status_updated.emit(tr("transfer.status_uploading", "上传中"))
+        self.status_updated.emit(STATUS_UPLOADING)
 
     def cancel(self):
         """取消传输"""
@@ -231,15 +243,14 @@ class UploadThread(QThread):
                         self._speed_ts = time.monotonic()
                         self._speed_bytes = 0
                     self._last_progress_emit = 0.0
-                    self.status_updated.emit(tr("transfer.status_uploading", "上传中"))
+                    self.status_updated.emit(STATUS_UPLOADING)
                 else:
-                    self.status_updated.emit(
-                        tr("transfer.status_validating", "校验中") + f" {percent}%"
-                    )
+                    self.task.validation_percent = percent
+                    self.status_updated.emit(STATUS_VALIDATING)
 
             t0 = time.monotonic()
             if resume_info:
-                self.status_updated.emit(tr("transfer.status_resuming", "续传中"))
+                self.status_updated.emit(STATUS_RESUMING)
             result = self.pan.up_load(
                 self.task.local_path,
                 task=self,
@@ -255,18 +266,18 @@ class UploadThread(QThread):
 
             if self._cancelled or result == "已取消":
                 self.task.speed = 0.0
-                self.status_updated.emit(tr("transfer.status_cancelled", "已取消"))
+                self.status_updated.emit(STATUS_CANCELLED)
                 return
 
             self.task.speed = 0.0
             self.progress_updated.emit(100, 0.0)
-            self.status_updated.emit(tr("transfer.status_completed", "已完成"))
+            self.status_updated.emit(STATUS_COMPLETED)
             self.completed.emit()
             logger.info("上传完成: %s (%.1fs)", self.task.file_name, elapsed)
         except Exception as e:
             logger.error("上传失败: %s: %s", self.task.file_name, e)
             self.task.speed = 0.0
-            self.status_updated.emit(tr("transfer.status_failed", "失败"))
+            self.status_updated.emit(STATUS_FAILED)
             self.error.emit(str(e))
 
 
@@ -295,12 +306,12 @@ class DownloadThread(QThread):
     def pause(self):
         """暂停传输"""
         self._pause_event.clear()
-        self.status_updated.emit(tr("transfer.status_paused", "已暂停"))
+        self.status_updated.emit(STATUS_PAUSED)
 
     def resume(self):
         """恢复传输"""
         self._pause_event.set()
-        self.status_updated.emit(tr("transfer.status_downloading", "下载中"))
+        self.status_updated.emit(STATUS_DOWNLOADING)
 
     def cancel(self):
         """取消传输"""
@@ -387,7 +398,7 @@ class DownloadThread(QThread):
                 partial = temp_path.stat().st_size
                 if 0 < partial < file_size:
                     resume_offset = partial
-                    self.status_updated.emit(tr("transfer.status_resuming", "续传中"))
+                    self.status_updated.emit(STATUS_RESUMING)
                     logger.info(
                         "断点续传: %s 已下载 %d/%d 字节",
                         self.task.file_name, partial, file_size,
@@ -398,7 +409,7 @@ class DownloadThread(QThread):
                         file_path.unlink()
                     temp_path.rename(file_path)
                     self.progress_updated.emit(100, 0.0)
-                    self.status_updated.emit(tr("transfer.status_completed", "已完成"))
+                    self.status_updated.emit(STATUS_COMPLETED)
                     self.completed.emit()
                     return
 
@@ -415,14 +426,14 @@ class DownloadThread(QThread):
 
             # 取消优先于失败处理：已取消时不报错，临时文件保留供续传
             if self._cancelled:
-                self.status_updated.emit(tr("transfer.status_cancelled", "已取消"))
+                self.status_updated.emit(STATUS_CANCELLED)
                 return
 
             if not success:
                 raise RuntimeError("下载失败")
 
             self.progress_updated.emit(100, 0.0)
-            self.status_updated.emit(tr("transfer.status_completed", "已完成"))
+            self.status_updated.emit(STATUS_COMPLETED)
             self.completed.emit()
             speed = file_size / 1024 / 1024 / elapsed if elapsed > 0 else 0
             logger.info(
@@ -439,7 +450,7 @@ class DownloadThread(QThread):
                 type(e).__name__,
                 e,
             )
-            self.status_updated.emit(tr("transfer.status_failed", "失败"))
+            self.status_updated.emit(STATUS_FAILED)
             self.error.emit(str(e))
 
     def _find_file_info(self):
